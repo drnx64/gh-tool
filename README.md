@@ -1,84 +1,329 @@
 # gh-tool
 
-A PowerShell Git and GitHub workflow tool with short verbs, safety checks, and an agent skill (`SKILL.md`).
+A small PowerShell helper that makes Git and GitHub easier for humans **and AI coding agents**.
 
-`gh-tool.ps1` wraps everyday Git and GitHub work behind short commands such as `st`, `c`, `cm`, `sh`, `pr`, `oo`, `bp`, and `vc`. It handles staging, commits, pushes, pull requests, issues, tags, releases, repository setup, and account switching with one consistent interface.
+Instead of remembering long `git` and `gh` commands, you type short words like `st`, `c`, `cm`, `pr`, `oo`, or `vc`. The tool handles the rest, checks for mistakes (like accidentally committing a secret), and keeps your GitHub accounts separate from your project files.
 
-## Highlights
+It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agents (OpenCode, Claude Code, Codex, etc.). When an agent reads it, it knows to use `gh-tool.ps1` for Git/GitHub work instead of guessing raw commands.
 
-- **Short verbs**: `st` status, `c` commit + push, `cm` local commit, `sh` branch + PR + auto-merge, `pr`, `mg`, `lo`, `df`, `oo` undo, `dr` doctor, and more.
-- **Versioned commits (`vc`)**: auto `vX.Y.Z[letter]`, strictly lowercase template body with only populated sections, and automatic `CHANGELOG.md` entry with the short commit hash.
-- **Safety built in**: secret scanning on staged changes, large-file and dependency-folder guards, pre-commit checks, undo journal, and dry-run previews.
-- **Multiple GitHub accounts**: switch identities per repository or per run; PATs are stored locally, never in the repo.
-- **Agent skill**: `SKILL.md` documents the mandatory workflow and full shortcut reference for coding agents.
-- **Modular**: numbered PowerShell modules live in `gh-tool\` and stay next to `gh-tool.ps1`. A single-file bundle script is included.
+> **Does it save tokens?** It can help. The agent reads one short skill file and then uses compact verbs like `g st` or `g vc "..."`, so it does less trial-and-error and writes fewer long commands. It is not magic — the biggest win is consistency and safety, not a guaranteed token discount.
+
+---
+
+## What is inside
+
+```text
+gh-tool.ps1                     the main script — always run this one
+gh-tool\                        helper modules loaded by gh-tool.ps1 (keep this folder next to it)
+tests\Invoke-GhToolTests.ps1    offline tests (safe, never touches GitHub)
+gh-tool-commands.md             full command list
+SKILL.md                        instructions for AI coding agents
+gh-accounts.template.json       safe example accounts file (no real token)
+build-single-file.ps1           optional: bundle everything into one file
+README.md                       this file
+```
+
+---
 
 ## Requirements
 
-- Windows PowerShell 5.1 or PowerShell 7+
-- Git
-- A GitHub personal access token (PAT) for remote operations
+- Windows, macOS, or Linux with **PowerShell 5.1+ or PowerShell 7+**
+- **Git** installed and available in your terminal
+- A **GitHub Personal Access Token (PAT)** only if you want to push, open pull requests, create issues, manage releases, etc.
+- Local commands like `st`, `lo`, `df`, `cm`, `ss`, `oo`, and `vc --no-push` work without a token.
 
-## Setup
+---
 
-Clone the repository, then run the tool from its folder:
+## Step-by-step setup
+
+### Step 1 — Get the files
+
+Option A: clone with Git:
 
 ```powershell
 git clone https://github.com/drnx64/gh-tool.git
-cd gh-tool
+```
+
+Option B: download the repository ZIP from GitHub and extract it anywhere.
+
+### Step 2 — Choose where to keep the folder
+
+Keep the whole folder together. `gh-tool.ps1` needs the `gh-tool\` folder next to it.
+
+**Recommended:** put it outside your project repositories, for example:
+
+```text
+C:\Users\<you>\Tools\gh-tool\
+C:\Users\<you>\Projects\.opencode\gh-tool\
+```
+
+Why outside? Because your accounts file (`gh-accounts.json`) will live in this folder. Keeping it outside your projects makes it much harder to accidentally commit your PAT.
+
+If you must put it inside a project, make sure that project's `.gitignore` contains:
+
+```gitignore
+gh-accounts.json
+gh-tool.state.json
+gh-tool.journal.json
+.env
+```
+
+Example move on Windows:
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\Tools" | Out-Null
+Move-Item .\gh-tool "$HOME\Tools\gh-tool"
+cd "$HOME\Tools\gh-tool"
+```
+
+### Step 3 — Run the help command once
+
+```powershell
 .\gh-tool.ps1 h
 ```
 
-If script execution is blocked by policy:
+If Windows blocks scripts, run it with a temporary bypass:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\gh-tool.ps1 h
 ```
 
-### Accounts file (template included)
+You should see the cheat sheet of verbs. To see details for one verb:
 
-The tool reads accounts from `gh-accounts.json` in the same folder as `gh-tool.ps1`. That file is local and ignored by Git.
+```powershell
+.\gh-tool.ps1 h vc
+.\gh-tool.ps1 h st
+```
 
-Start from the template:
+### Step 4 — Create your accounts file (with a fake example first)
+
+The tool reads GitHub accounts from `gh-accounts.json` in the same folder as `gh-tool.ps1`.
+
+Copy the safe template:
 
 ```powershell
 Copy-Item .\gh-accounts.template.json .\gh-accounts.json
 ```
 
-Edit `gh-accounts.json` and set the account `id` and `login` you want. Leave `token` empty and store the PAT interactively instead:
+Now open `gh-accounts.json` in any text editor. Here is a **fake example** (do not use these values as real credentials):
 
-```powershell
-.\gh-tool.ps1 at your-account-id
+```json
+{
+  "version": 1,
+  "default": "demo-account",
+  "accounts": [
+    {
+      "id": "demo-account",
+      "login": "demo-user",
+      "token": "",
+      "gitName": "Demo User",
+      "gitEmail": "demo@example.com"
+    }
+  ]
+}
 ```
 
-`at` prompts for the PAT with hidden input and saves it locally. On Windows the stored token is protected with DPAPI for the current user. You can also supply a token through the `GITHUB_TOKEN` or `GH_TOKEN` environment variable, or a local `.env` file.
+What the fields mean:
 
-Template fields:
+| Field | Example (fake) | What it does |
+|---|---|---|
+| `id` | `demo-account` | Short nickname you use inside the tool (`--account demo-account`, `au demo-account`). |
+| `login` | `demo-user` | Your real GitHub username. |
+| `token` | empty | Leave empty. You will paste the PAT privately in the next step. |
+| `gitName` | `Demo User` | Optional name used for commits made with this account. |
+| `gitEmail` | `demo@example.com` | Optional email used for commits with this account. |
+| `default` | `demo-account` | Which account is active by default. Can be empty. |
 
-| Field | Meaning |
-|---|---|
-| `version` | Accounts file format version (`1`). |
-| `default` | Optional default account `id`. |
-| `accounts` | List of accounts. |
-| `accounts[].id` | Short local identifier used by `--account` and `au`. |
-| `accounts[].login` | GitHub username for that account. |
-| `accounts[].token` | Stored PAT. Leave blank in templates and commit history; let the tool fill it. |
-| `accounts[].gitName` | Optional Git author name for commits made with this account. |
-| `accounts[].gitEmail` | Optional Git author email for this account. |
+You can also add an account from the command line:
 
-**Never commit `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, or `.env`.** They are listed in `.gitignore` and the commit secret scan also blocks `gh-accounts.json`.
+```powershell
+.\gh-tool.ps1 aa demo-account
+```
 
-### Optional `g` launcher
+That creates an account whose `id` and `login` are both `demo-account`. You can edit `login` in the JSON if you want a different GitHub username.
 
-Install a short `g` command in your PowerShell profile:
+### Step 5 — Add the PAT privately
+
+**Never put a real PAT into a file you will commit or share.**
+
+On your computer, create a GitHub token:
+
+1. Go to <https://github.com/settings/tokens>
+2. Create a **classic token** with `repo` scope, or a **fine-grained token** with read/write access to **Contents**, **Pull requests**, and **Issues** (and whatever else you need).
+3. Copy the token.
+4. Run the hidden prompt and paste it when asked:
+
+```powershell
+.\gh-tool.ps1 at demo-account
+```
+
+When prompted for the token, paste something like `YOUR_PAT_HERE` — in real life, paste your actual token. The input is hidden. On Windows the tool encrypts the stored token with Windows DPAPI, so only your Windows user on that machine can read it.
+
+Alternative: set an environment variable instead of storing a token:
+
+```powershell
+$env:GITHUB_TOKEN = "YOUR_PAT_HERE"
+```
+
+Or use a local `.env` file (already ignored by `.gitignore`). Never commit `.env`.
+
+Check your accounts:
+
+```powershell
+.\gh-tool.ps1 ac          # list accounts (never prints the PAT)
+.\gh-tool.ps1 au demo-account   # make demo-account the default
+.\gh-tool.ps1 av          # check tokens: owner, scopes, expiry
+```
+
+If you have multiple accounts, choose one for a single command:
+
+```powershell
+.\gh-tool.ps1 st --account demo-account
+```
+
+Or pin an account to one repository:
+
+```powershell
+.\gh-tool.ps1 ap demo-account
+```
+
+### Step 6 — Test it inside a Git repository
+
+Open a project folder that is a Git repository, then run:
+
+```powershell
+& "$HOME\Tools\gh-tool\gh-tool.ps1" st
+```
+
+You should see the branch, working tree status, ahead/behind count, remote owner, account, and open pull requests.
+
+Run the health check if something looks wrong:
+
+```powershell
+& "$HOME\Tools\gh-tool\gh-tool.ps1" dr
+```
+
+### Step 7 — Optional: install the short `g` command
 
 ```powershell
 .\gh-tool.ps1 ins
 ```
 
-Then open a new terminal and use `g h`, `g st`, `g vc "..."`, and so on. Remove it any time with `.\gh-tool.ps1 ins remove`.
+Open a new PowerShell window afterwards. Then you can type:
 
-## Versioned commits (`vc`)
+```powershell
+g h
+g st
+g c fix typo in readme
+g vc "fix table widths"
+```
+
+Remove the shortcut any time with:
+
+```powershell
+.\gh-tool.ps1 ins remove
+```
+
+### Step 8 — Use it with an AI coding agent
+
+`SKILL.md` tells an AI agent how to use the tool correctly.
+
+1. Open `SKILL.md` and update the path near the top to match where you put the folder. For example, if your script is at `C:\Users\you\Tools\gh-tool\gh-tool.ps1`, replace the example path with that path.
+2. Put the skill where your agent looks for skills. For OpenCode, for example:
+
+```text
+<your-home>\.opencode\skills\gh-tool\SKILL.md
+```
+
+3. Start a new agent session and ask it to read the skill, or simply point it at the file:
+
+```text
+Read C:\Users\you\Tools\gh-tool\SKILL.md and use gh-tool.ps1 for all Git and GitHub work in this project.
+```
+
+4. The skill tells the agent to run `h` first, check status with `st`, and use `gh-tool` verbs instead of raw `git commit` / `git push`.
+
+---
+
+## Accounts file: full example and rules
+
+A multi-account example (all fake):
+
+```json
+{
+  "version": 1,
+  "default": "work-account",
+  "accounts": [
+    {
+      "id": "work-account",
+      "login": "demo-work-user",
+      "token": "",
+      "gitName": "Demo Work",
+      "gitEmail": "work@example.com"
+    },
+    {
+      "id": "personal-account",
+      "login": "demo-personal-user",
+      "token": "",
+      "gitName": "Demo Personal",
+      "gitEmail": "personal@example.com"
+    }
+  ]
+}
+```
+
+Rules:
+
+- `gh-accounts.json` is local only. Never upload it, commit it, paste it into chat, or share screenshots of it.
+- `gh-accounts.template.json` is safe to commit because it contains no real tokens.
+- `gh-tool.state.json` and `gh-tool.journal.json` are also local state — ignore/delete them as needed, never commit them.
+- If a token is ever leaked, revoke it on GitHub immediately and create a new one.
+- On Windows, prefer `at <id>` so the token is stored encrypted instead of plain text.
+
+---
+
+## Sample commands
+
+Run from inside your project folder. If you installed the `g` launcher, replace `.\gh-tool.ps1` with `g`.
+
+### Everyday basics
+
+```powershell
+.\gh-tool.ps1 h                 # show all commands
+.\gh-tool.ps1 h vc              # help for one command
+.\gh-tool.ps1 st                # what branch am I on? any changed files?
+.\gh-tool.ps1 lo 10             # last 10 commits
+.\gh-tool.ps1 df                # show my uncommitted changes
+.\gh-tool.ps1 df --staged       # show staged changes only
+.\gh-tool.ps1 df --stat         # changed files summary
+.\gh-tool.ps1 dr                # health check
+```
+
+### Commit and push
+
+```powershell
+.\gh-tool.ps1 c fix login redirect       # stage all, commit, push current branch
+.\gh-tool.ps1 cm add search box          # stage all and commit locally (no push)
+.\gh-tool.ps1 c fix typo --dry-run       # preview what would happen
+.\gh-tool.ps1 sh add search box          # branch, commit, push, open PR, auto-merge
+.\gh-tool.ps1 pr Add dark mode           # push branch and open a pull request
+.\gh-tool.ps1 am fix message             # fold changes into last commit and force-push safely
+.\gh-tool.ps1 un                         # undo last commit, keep changes staged
+.\gh-tool.ps1 oo --yes                   # undo the last tool action
+.\gh-tool.ps1 oo list                    # show undo history
+```
+
+### Versioned commits (`vc`) with automatic changelog
+
+`vc` calculates the next version, writes a clean lowercase commit message, commits your changes, adds an entry to `CHANGELOG.md`, commits that too, and pushes both commits.
+
+Simple patch fix:
+
+```powershell
+.\gh-tool.ps1 vc "fix table widths"
+```
+
+Feature with details:
 
 ```powershell
 .\gh-tool.ps1 vc "feat(settings): add json import export" "whats new: import/export settings and pricing; why: users moving browsers had to re-enter everything; test: export then import the json file"
@@ -87,77 +332,184 @@ Then open a new terminal and use `g h`, `g st`, `g vc "..."`, and so on. Remove 
 Preview without changing anything:
 
 ```powershell
-.\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run --no-push
+.\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run
 ```
 
-What `vc` does:
-
-1. Finds the latest `vX.Y.Z[letter]` in `CHANGELOG.md` or commit history (ignoring `-dev` versions).
-2. Calculates the next version:
-   - `X` (major): massive milestones (>50 features + bug fixes), breaking changes, or major rewrites.
-   - `Y` (minor): features / `whats new` items. Resets `Z` to `0` and drops any letter.
-   - `Z` (patch): standard fixes and minor changes. Drops any letter and increments sequentially (`9 -> 10 -> 11`, never skips tens).
-   - `[letter]` (hotfix/micro-fix): quick follow-up fixes on the same version. Increments `a -> b -> c ... z`; after `z` the next hotfix rolls to the next patch.
-3. Builds a strictly lowercase conventional commit body containing `vX.Y.Z[letter]` and only populated sections: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`.
-4. Commits the changes, then prepends `## vX.Y.Z[letter] (short_hash)` with the same sections to `CHANGELOG.md` and commits that as `docs(changelog): add vX.Y.Z[letter] (short_hash)`.
-5. Pushes both commits unless `--no-push` is given.
-
-Trigger a hotfix letter with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
-
-## Usage examples
+Keep the commits local:
 
 ```powershell
-.\gh-tool.ps1 h                     # cheat sheet
-.\gh-tool.ps1 h vc                  # help for one verb
-.\gh-tool.ps1 st                    # status: branch, tree, ahead/behind, PRs
-.\gh-tool.ps1 c fix login redirect  # stage all, commit, push current branch
-.\gh-tool.ps1 cm add search box     # stage all and commit locally
-.\gh-tool.ps1 sh add search box     # branch, commit, push, PR, auto-merge
-.\gh-tool.ps1 lo 10                 # recent commits
-.\gh-tool.ps1 df --stat             # working-tree diff summary
-.\gh-tool.ps1 oo --yes              # undo the last tool action
-.\gh-tool.ps1 dr                    # health check
-.\gh-tool.ps1 rp 30                 # list repositories
-.\gh-tool.ps1 in my-project --public  # create a repo and push the first commit
+.\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers" --no-push
 ```
 
-See [`gh-tool-commands.md`](gh-tool-commands.md) for the full command reference and [`SKILL.md`](SKILL.md) for the agent workflow and policy.
+Hotfix letter version (`v1.2.10` -> `v1.2.10a` -> `v1.2.10b`):
 
-## Repository layout
+```powershell
+.\gh-tool.ps1 vc "hotfix: fix clipped total column" "hotfix: total was cut off on narrow screens" --no-push
+```
+
+Version rules used by `vc`:
+
+- `vX.Y.Z[letter]`
+- **X (major):** huge milestones (>50 features + bug fixes), breaking changes, or major rewrites
+- **Y (minor):** features / `whats new` items; resets Z to 0 and drops any letter
+- **Z (patch):** normal fixes and small changes; increments one by one (`9 -> 10 -> 11`, never skips tens) and drops any letter
+- **letter (hotfix):** quick follow-up fixes on the same version (`a` -> `b` -> ... -> `z`); after `z`, the next hotfix goes to the next patch
+- Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
+
+### Branches and history
+
+```powershell
+.\gh-tool.ps1 br add-login-page          # switch to branch or create it
+.\gh-tool.ps1 br -                       # go back to previous branch
+.\gh-tool.ps1 bl                         # list local branches
+.\gh-tool.ps1 ck main                    # check out an existing branch/tag/commit
+.\gh-tool.ps1 bd old-feature             # delete a branch locally and remotely
+.\gh-tool.ps1 cl                         # clean up merged local branches
+.\gh-tool.ps1 sy                         # fetch and fast-forward current branch
+.\gh-tool.ps1 pl                         # pull with rebase and autostash
+.\gh-tool.ps1 rb main                    # rebase onto main
+.\gh-tool.ps1 rv abc123                  # revert a commit and push the revert
+.\gh-tool.ps1 ss work in progress        # stash everything
+.\gh-tool.ps1 sl                         # list stashes
+.\gh-tool.ps1 sp                         # pop latest stash
+.\gh-tool.ps1 us file.txt                # unstage a file, keep edits
+.\gh-tool.ps1 rs file.txt                # discard changes to a file (asks first)
+```
+
+### Pull requests, issues, and releases
+
+```powershell
+.\gh-tool.ps1 pv                         # status of current PR
+.\gh-tool.ps1 pv 12                      # status of PR #12
+.\gh-tool.ps1 wt 12                      # wait for PR checks
+.\gh-tool.ps1 mg 12                      # merge PR #12 and clean up branch
+.\gh-tool.ps1 co 12 looks good           # comment on PR/issue #12
+.\gh-tool.ps1 cx 12                      # close PR/issue #12
+.\gh-tool.ps1 ro 12                      # reopen PR/issue #12
+.\gh-tool.ps1 lb 12 bug,urgent           # add labels
+.\gh-tool.ps1 rr 12 demo-reviewer        # request reviewers
+.\gh-tool.ps1 is App crashes on save --issue-body "Steps to reproduce..."   # create issue
+.\gh-tool.ps1 il                         # list open issues
+.\gh-tool.ps1 wf                         # recent CI runs
+.\gh-tool.ps1 rn                         # re-run failed CI jobs
+.\gh-tool.ps1 tg v1.2.0                  # create and push a tag
+.\gh-tool.ps1 rel v1.2.0                 # tag + publish a GitHub release
+.\gh-tool.ps1 bp minor                   # bump version, changelog, tag, release
+```
+
+### Repositories and accounts
+
+```powershell
+.\gh-tool.ps1 rp 30                      # list your repositories
+.\gh-tool.ps1 in my-project --public     # create GitHub repo + first commit + push
+.\gh-tool.ps1 cn owner/repo              # clone a repository
+.\gh-tool.ps1 fk owner/repo              # fork a repository
+.\gh-tool.ps1 vs private                 # change current repo visibility
+.\gh-tool.ps1 ac                         # list accounts
+.\gh-tool.ps1 aa demo-account            # add an account
+.\gh-tool.ps1 at demo-account            # paste and store its PAT (hidden)
+.\gh-tool.ps1 au demo-account            # set default account
+.\gh-tool.ps1 av                         # verify tokens
+.\gh-tool.ps1 ap demo-account            # pin account to this repo
+.\gh-tool.ps1 an old-id=new-id           # rename an account
+.\gh-tool.ps1 ar old-id                  # remove an account and its PAT
+```
+
+### Settings and extra helpers
+
+```powershell
+.\gh-tool.ps1 cfg                        # show tool settings
+.\gh-tool.ps1 cfg mergeMethod squash     # default merge style
+.\gh-tool.ps1 mr st                      # run status in every repo under this folder
+.\gh-tool.ps1 pk                         # pick a branch/stash from a list
+.\gh-tool.ps1 sk                         # show stacked branches
+.\gh-tool.ps1 sk layer-two               # add a stacked branch on top
+.\gh-tool.ps1 ins show                   # show the g launcher code without installing
+.\gh-tool.ps1 up                         # check for a newer version
+```
+
+Local-only commands (no token needed): `h`, `ver`, `st`, `lo`, `df`, `cm`, `un`, `oo`, `ss`, `sp`, `sl`, `us`, `rs`, `br`, `ck`, `bl`, `sc`, `vc --no-push`, `dr`, and similar read/local verbs.
+
+Commands that contact GitHub (need a token): `c`, `sh`, `pr`, `mg`, `pv`, `wt`, `is`, `il`, `wf`, `rn`, `tg`, `rel`, `bp`, `rp`, `in`, `cn`, `fk`, `vs`, `ac`/`av` etc.
+
+---
+
+## Using it with AI agents
+
+The included `SKILL.md` is written as an agent skill. It explains:
+
+- run `h` first, then `st`
+- use short verbs instead of raw `git` / `gh` commands
+- never read, print, or commit `gh-accounts.json`, state, journal, or `.env`
+- when to ask for approval (force-push, merge, destructive actions)
+- how to use `vc` for versioned commits and changelogs
+
+Typical agent prompt:
 
 ```text
-gh-tool.ps1                     entry point: help, parameters, module loader
-gh-tool\                        numbered modules 01-23
-  ...
-  23-versioned-commit.ps1       vc: versioned commit template and changelog
-tests\Invoke-GhToolTests.ps1    offline tests (temporary repos, never touches GitHub)
-build-single-file.ps1           bundles everything into one file
-gh-tool-commands.md             command reference
-SKILL.md                        agent skill
-gh-accounts.template.json       sanitized accounts file template (no PAT)
+Use the gh-tool skill at C:\Users\you\Tools\gh-tool\SKILL.md for all Git and GitHub actions in this project. Check status first, then commit my changes with a good message.
 ```
+
+The agent cannot answer interactive prompts like `at` (hidden PAT input). A human should run `at` once. The agent can run non-interactive verbs with `--yes` only where appropriate.
+
+If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives.
+
+---
+
+## Can I expand it?
+
+Yes. The tool is modular and designed to grow.
+
+- **Add a new shortcut/verb:** create a new numbered module in `gh-tool\`, for example `24-my-feature.ps1`, register a quick action with `Register-QuickAction`, and add a shortcut with `Register-ShortcutEntry`. Then list the module in the module loader in `gh-tool.ps1` (or update the single-file bundle if you use `build-single-file.ps1`).
+- **Add project-specific behavior:** create `.gh-tool.json` at a repository root to set `mergeMethod`, `protectedBranches`, `maxFileMegabytes`, or `preCommit` commands such as `npm test`.
+- **Add new `vc` sections or bump rules:** edit `gh-tool\23-versioned-commit.ps1`.
+- **Add agent instructions:** extend `SKILL.md` with your own rules, or make a new skill that calls this tool.
+- **Add tests:** put offline test cases in `tests\Invoke-GhToolTests.ps1`; they use temporary repos and a local bare remote.
+
+Example shape of a new verb module:
+
+```powershell
+# gh-tool\24-hello.ps1
+function Invoke-QuickHello {
+    param([Parameter(Mandatory)]$Context)
+    Write-Host "Hello from gh-tool!"
+}
+
+Register-QuickAction -Name 'hello' -Handler 'Invoke-QuickHello' -Scope 'none'
+Register-ShortcutEntry (New-ShortcutEntry 'hi' 'Tool' 'hi' 'print a greeting' {
+        param($Words)
+        return (New-ActionParameters 'hello' $Words)
+    })
+```
+
+---
 
 ## Tests
 
-The offline test suite uses temporary Git repositories and a local bare remote. It never contacts GitHub.
+Offline tests never contact GitHub. They create temporary repositories and a local bare remote.
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-GhToolTests.ps1
 ```
 
-Or with Windows PowerShell:
+or with Windows PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-GhToolTests.ps1
 ```
 
+---
+
 ## Security notes
 
-- Do not commit PATs or local tool state. `.gitignore` excludes `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, and `.env` files.
-- `gh-accounts.template.json` contains no credentials; it is safe to commit.
-- The tool scans staged changes for common secret patterns and blocks the commit on a hit.
-- On Windows, stored PATs are encrypted with DPAPI for the current user and machine. On other platforms keep `gh-accounts.json` private (`chmod 600`).
-- If a token is ever exposed, rotate it on GitHub immediately.
+- Never commit `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, or `.env`.
+- `gh-accounts.template.json` has no credentials and is safe to commit.
+- The tool scans staged changes for common secret patterns and blocks commits that look risky.
+- On Windows, stored tokens are encrypted with DPAPI for your user and machine.
+- On other systems, keep `gh-accounts.json` private (`chmod 600`) or use environment variables.
+- If a token is exposed, revoke it on GitHub right away.
+
+---
 
 ## License
 
