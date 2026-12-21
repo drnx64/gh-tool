@@ -13,7 +13,8 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 ## What is inside
 
 ```text
-gh-tool.ps1                     the main script — always run this one
+setup.ps1                       interactive installer: downloads, moves, updates SKILL.md, adds accounts
+gh-tool.ps1                     the main script - always run this one
 gh-tool\                        helper modules loaded by gh-tool.ps1 (keep this folder next to it)
 tests\Invoke-GhToolTests.ps1    offline tests (safe, never touches GitHub)
 gh-tool-commands.md             full command list
@@ -34,9 +35,44 @@ README.md                       this file
 
 ---
 
+## Quick setup (interactive)
+
+The fastest way to install is `setup.ps1`. It walks you through everything:
+
+1. downloads gh-tool and lets you pick the install folder (User folder, Documents, Downloads, or a custom path)
+2. copies the files there and updates `SKILL.md` so the agent skill points to the new location
+3. optionally installs the skill for OpenCode, Claude Code, and/or Codex
+4. asks for your GitHub username and shows a prefilled classic-token link, then stores the PAT with hidden input
+5. asks whether you want to add another GitHub account (default is no)
+6. optionally installs the `g` launcher and runs the `dr` health check
+
+### Option A - download only `setup.ps1`
+
+Download [`setup.ps1`](https://raw.githubusercontent.com/drnx64/gh-tool/main/setup.ps1) and save it anywhere, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+### Option B - run from a clone
+
+```powershell
+git clone https://github.com/drnx64/gh-tool.git
+cd .\gh-tool
+.\setup.ps1
+```
+
+When run from inside a clone, setup copies that checkout to the location you choose and leaves the original clone untouched.
+
+The token link uses a classic token with `repo` and `workflow` scopes prefilled. Choose **No expiration** so the tool keeps working. The script asks before moving anything and never prints or uploads your PAT; on Windows, tokens are encrypted with DPAPI by `gh-tool.ps1` itself.
+
+If PowerShell blocks the script, use the `-ExecutionPolicy Bypass` form shown in Option A.
+
+---
+
 ## Step-by-step setup
 
-### Step 1 — Get the files
+### Step 1 - Get the files
 
 Option A: clone with Git:
 
@@ -513,4 +549,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-GhToolTests.p
 
 ## License
 
-No license file is included yet. Add one before redistributing if needed.
+MIT - see [LICENSE](./LICENSE).

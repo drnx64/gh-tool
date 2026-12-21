@@ -1,0 +1,715 @@
+<#
+.SYNOPSIS
+Installs gh-tool and sets up GitHub accounts, the agent skill, and the g launcher.
+
+.DESCRIPTION
+Interactive setup script for gh-tool. It can run standalone (downloads the repo)
+or from inside an existing gh-tool checkout. It asks where to install, copies
+the files there, updates SKILL.md with the installed path, optionally installs
+the skill for AI coding agents, adds GitHub accounts using gh-tool's own
+commands, and can install the g launcher and run the health check.
+
+.PARAMETER InstallRoot
+Non-interactive install location. If the path does not end in gh-tool, the
+folder gh-tool is created inside it.
+
+.PARAMETER Yes
+Accept the default answer for confirmation prompts. Token input is still
+required when account setup is not skipped.
+
+.PARAMETER SkipAccounts
+Do not ask for GitHub accounts.
+
+.PARAMETER SkipSkill
+Do not install SKILL.md for AI coding agents.
+
+.PARAMETER SkipLauncherPrompt
+Do not offer to install the g launcher.
+
+.PARAMETER SkipHealthCheck
+Do not run the dr health check at the end.
+#>
+[CmdletBinding()]
+param(
+    [string]$InstallRoot = '',
+    [switch]$Yes,
+    [switch]$SkipAccounts,
+    [switch]$SkipSkill,
+    [switch]$SkipLauncherPrompt,
+    [switch]$SkipHealthCheck
+)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+}
+catch { }
+
+$RepoUrl = 'https://github.com/drnx64/gh-tool.git'
+$RepoZipUrl = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
+$OldSkillScriptPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
+$OldSkillRootPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool'
+$tempRoot = ''
+$destination = ''
+$installedSkillPaths = @()
+
+# ---------------------------------------------------------------------------
+# Output helpers (ASCII only so Windows PowerShell consoles stay readable)
+# ---------------------------------------------------------------------------
+function Write-Phase {
+    param([int]$Number, [string]$Title)
+    Write-Host ''
+    Write-Host ('=' * 64) -ForegroundColor DarkGray
+    Write-Host ("Phase {0} - {1}" -f $Number, $Title) -ForegroundColor Cyan
+    Write-Host ('=' * 64) -ForegroundColor DarkGray
+}
+
+function Write-Step {
+    param([string]$Text)
+    Write-Host ('  -> ' + $Text) -ForegroundColor Cyan
+}
+
+function Write-Info {
+    param([string]$Text)
+    Write-Host ('  ' + $Text) -ForegroundColor Gray
+}
+
+function Write-Ok {
+    param([string]$Text)
+    Write-Host ('  [ok] ' + $Text) -ForegroundColor Green
+}
+
+function Write-Warn {
+    param([string]$Text)
+    Write-Host ('  [warn] ' + $Text) -ForegroundColor Yellow
+}
+
+function Write-Fail {
+    param([string]$Text)
+    Write-Host ('  [error] ' + $Text) -ForegroundColor Red
+}
+
+# ---------------------------------------------------------------------------
+# Input helpers
+# ---------------------------------------------------------------------------
+function Read-YesNo {
+    param([string]$Prompt, [bool]$DefaultYes = $false)
+    $suffix = if ($DefaultYes) { '[Y/n]' } else { '[y/N]' }
+    while ($true) {
+        $raw = Read-Host ("{0} {1}" -f $Prompt, $suffix)
+        $answer = ([string]$raw).Trim().ToLowerInvariant()
+        if (-not $answer) { return $DefaultYes }
+        if ($answer -match '^(y|ye|yes|yeah|yep|yup|ya|ok|okay|sure|true|1)$') { return $true }
+        if ($answer -match '^(n|no|nah|nope|nay|never|false|0)$') { return $false }
+        Write-Warn 'Please answer yes or no.'
+    }
+}
+
+function Read-MenuChoice {
+    param([string]$Prompt, [int]$Min, [int]$Max, [int]$Default)
+    while ($true) {
+        $raw = Read-Host $Prompt
+        $text = ([string]$raw).Trim()
+        if (-not $text -and $Default -ge $Min -and $Default -le $Max) { return $Default }
+        $number = 0
+        if ([int]::TryParse($text, [ref]$number) -and $number -ge $Min -and $number -le $Max) { return $number }
+        Write-Warn ("Enter a number from {0} to {1}." -f $Min, $Max)
+    }
+}
+
+function Read-GitHubUsername {
+    while ($true) {
+        $raw = Read-Host 'GitHub username (used as the account id)'
+        $name = ([string]$raw).Trim().TrimStart('@')
+        if (-not $name) {
+            Write-Warn 'Please enter a GitHub username.'
+            continue
+        }
+        if ($name -notmatch '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$') {
+            Write-Warn 'Use letters, digits, and dashes only (1-39 characters).'
+            continue
+        }
+        return $name
+    }
+}
+
+function Read-SkillSelection {
+    param([int]$Count, [int]$DefaultChoice)
+    while ($true) {
+        $raw = Read-Host ("Install to which? comma-separated numbers, or 'all' (default {0})" -f $DefaultChoice)
+        $text = ([string]$raw).Trim().ToLowerInvariant()
+        if (-not $text) { return @($DefaultChoice) }
+        if ($text -eq 'all') { return @(1..$Count) }
+        if ($text -match '^(none|0|skip|n|no)$') { return @() }
+        $selected = @()
+        $valid = $true
+        foreach ($part in ($text -split ',')) {
+            $piece = $part.Trim()
+            if (-not $piece) { continue }
+            $number = 0
+            if (-not [int]::TryParse($piece, [ref]$number) -or $number -lt 1 -or $number -gt $Count) {
+                $valid = $false
+                break
+            }
+            if ($selected -notcontains $number) { $selected += $number }
+        }
+        if ($valid -and $selected.Count -gt 0) { return $selected }
+        Write-Warn 'Enter valid numbers separated by commas, all, or none.'
+    }
+}
+
+function Cancel-Setup {
+    throw (New-Object System.OperationCanceledException 'cancelled')
+}
+
+# ---------------------------------------------------------------------------
+# File and JSON helpers
+# ---------------------------------------------------------------------------
+function Get-ObjectValue {
+    param($Object, [string]$Name, $Default = '')
+    if ($null -eq $Object) { return $Default }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $Default }
+    return $property.Value
+}
+
+function Get-UserHomePath {
+    $homePath = [Environment]::GetFolderPath('UserProfile')
+    if (-not $homePath) { $homePath = $HOME }
+    return [string]$homePath
+}
+
+function Copy-InstallFolder {
+    param([string]$Source, [string]$Destination)
+    $parent = Split-Path -Parent $Destination
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        $null = New-Item -ItemType Directory -Path $parent -Force
+    }
+    $null = New-Item -ItemType Directory -Path $Destination -Force
+    $items = Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -ne '.git' }
+    foreach ($item in $items) {
+        Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse -Force
+    }
+}
+
+function Move-InstallFolder {
+    param([string]$Source, [string]$Destination)
+    $parent = Split-Path -Parent $Destination
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+        $null = New-Item -ItemType Directory -Path $parent -Force
+    }
+    try {
+        Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())
+        Move-Item -LiteralPath $Source -Destination $Destination -ErrorAction Stop
+    }
+    catch {
+        if (Test-Path -LiteralPath $Destination) {
+            Remove-Item -LiteralPath $Destination -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Copy-InstallFolder -Source $Source -Destination $Destination
+        Write-Warn 'The folder was copied instead of moved.'
+    }
+}
+
+function Get-AccountsInfo {
+    param([string]$ToolDir)
+    $path = Join-Path $ToolDir 'gh-accounts.json'
+    $result = @{ Path = $path; Ids = @(); Default = '' }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $result }
+    try {
+        $data = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+        $ids = @()
+        foreach ($account in @(Get-ObjectValue -Object $data -Name 'accounts' -Default @())) {
+            if ($null -eq $account) { continue }
+            $id = [string](Get-ObjectValue -Object $account -Name 'id' -Default '')
+            if ($id) { $ids += $id }
+        }
+        $result.Ids = $ids
+        $result.Default = [string](Get-ObjectValue -Object $data -Name 'default' -Default '')
+    }
+    catch { }
+    return $result
+}
+
+function Set-LauncherOffered {
+    # Prevent gh-tool's first-run launcher prompt while setup is driving the
+    # account commands. Phase 3 asks about the launcher explicitly.
+    param([string]$ToolDir)
+    $statePath = Join-Path $ToolDir 'gh-tool.state.json'
+    $document = [ordered]@{
+        version       = 1
+        pins          = @{}
+        settings      = @{ launcherOffered = 'yes' }
+        branchCache   = @{}
+        trustedChecks = @{}
+    }
+    if (Test-Path -LiteralPath $statePath -PathType Leaf) {
+        try {
+            $existing = [System.IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+            $version = Get-ObjectValue -Object $existing -Name 'version' -Default 1
+            if ($version) { $document['version'] = $version }
+            foreach ($section in @('pins', 'settings', 'branchCache', 'trustedChecks')) {
+                $value = Get-ObjectValue -Object $existing -Name $section -Default $null
+                if ($null -ne $value) {
+                    $table = @{}
+                    foreach ($property in $value.PSObject.Properties) { $table[$property.Name] = $property.Value }
+                    $document[$section] = $table
+                }
+            }
+        }
+        catch { }
+    }
+    $document['settings']['launcherOffered'] = 'yes'
+    [System.IO.File]::WriteAllText($statePath, (($document | ConvertTo-Json -Depth 6) + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
+}
+
+function Invoke-ToolCommand {
+    param([string]$ToolPath, [string[]]$ToolArgs)
+    & $ToolPath @ToolArgs
+    return $LASTEXITCODE
+}
+
+# ---------------------------------------------------------------------------
+# Main setup
+# ---------------------------------------------------------------------------
+$exitCode = 0
+try {
+    Write-Host ''
+    Write-Host 'gh-tool setup' -ForegroundColor Cyan
+    Write-Host 'This will install gh-tool and help you configure GitHub accounts.' -ForegroundColor Gray
+
+    # -----------------------------------------------------------------------
+    # Phase 1: install location + files + skill
+    # -----------------------------------------------------------------------
+    Write-Phase 1 'Install gh-tool'
+
+    $userHome = Get-UserHomePath
+    $documents = [Environment]::GetFolderPath('MyDocuments')
+    if (-not $documents) { $documents = Join-Path $userHome 'Documents' }
+    $downloads = Join-Path $userHome 'Downloads'
+
+    if ($InstallRoot) {
+        $rawRoot = $InstallRoot.Trim()
+        if (-not [System.IO.Path]::IsPathRooted($rawRoot)) {
+            $rawRoot = Join-Path (Get-Location).Path $rawRoot
+        }
+        if ((Split-Path -Leaf $rawRoot) -ne 'gh-tool') {
+            $destination = Join-Path $rawRoot 'gh-tool'
+        }
+        else {
+            $destination = $rawRoot
+        }
+        $destination = [System.IO.Path]::GetFullPath($destination)
+    }
+    else {
+        Write-Info "Choose where to keep gh-tool. A folder named 'gh-tool' will be created inside it."
+        Write-Host ''
+        Write-Host ("  [1] User folder    {0}" -f (Join-Path $userHome 'gh-tool'))
+        Write-Host ("  [2] Documents      {0}" -f (Join-Path $documents 'gh-tool'))
+        Write-Host ("  [3] Downloads      {0}" -f (Join-Path $downloads 'gh-tool'))
+        Write-Host '  [4] Custom path'
+        Write-Host ''
+        $locationChoice = Read-MenuChoice -Prompt 'Select [1-4]' -Min 1 -Max 4 -Default 1
+        $rootPath = ''
+        if ($locationChoice -eq 1) { $rootPath = $userHome }
+        elseif ($locationChoice -eq 2) { $rootPath = $documents }
+        elseif ($locationChoice -eq 3) { $rootPath = $downloads }
+        else {
+            while ($true) {
+                $rawCustom = Read-Host 'Enter a folder path (the gh-tool folder will be created inside it)'
+                $custom = ([string]$rawCustom).Trim().Trim('"').Trim("'")
+                if (-not $custom) {
+                    Write-Warn 'Please enter a folder path.'
+                    continue
+                }
+                $custom = [Environment]::ExpandEnvironmentVariables($custom)
+                if (-not [System.IO.Path]::IsPathRooted($custom)) {
+                    $custom = Join-Path (Get-Location).Path $custom
+                }
+                if ((Split-Path -Leaf $custom) -eq 'gh-tool') {
+                    $rootPath = Split-Path -Parent $custom
+                    if (-not $rootPath) { $rootPath = $custom }
+                }
+                else {
+                    $rootPath = $custom
+                }
+                break
+            }
+        }
+        if ((Split-Path -Leaf $rootPath) -eq 'gh-tool') {
+            $destination = [System.IO.Path]::GetFullPath($rootPath)
+        }
+        else {
+            $destination = [System.IO.Path]::GetFullPath((Join-Path $rootPath 'gh-tool'))
+        }
+    }
+
+    Write-Host ''
+    Write-Info ("Install folder: {0}" -f $destination)
+    Write-Warn 'This folder will be the default location all project skills refer to.'
+    if (-not $Yes) {
+        if (-not (Read-YesNo -Prompt 'Proceed with this location?' -DefaultYes $true)) {
+            Cancel-Setup
+        }
+    }
+
+    $scriptDir = ''
+    if ($MyInvocation.MyCommand.Path) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    $isInRepo = $false
+    if ($scriptDir -and
+        (Test-Path -LiteralPath (Join-Path $scriptDir 'gh-tool.ps1') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $scriptDir 'gh-tool') -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $scriptDir 'SKILL.md') -PathType Leaf)) {
+        $isInRepo = $true
+    }
+    $sourceDir = $scriptDir
+
+    $useExisting = $false
+    if ($isInRepo -and ([System.IO.Path]::GetFullPath($sourceDir).TrimEnd('\') -ieq $destination.TrimEnd('\'))) {
+        $useExisting = $true
+    }
+    elseif (Test-Path -LiteralPath $destination) {
+        if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
+            throw ("The destination exists and is not a folder: {0}" -f $destination)
+        }
+        if ($Yes) {
+            $existingChoice = 1
+        }
+        else {
+            Write-Host ''
+            Write-Warn ("Destination already exists: {0}" -f $destination)
+            Write-Host '  [1] Replace it with a fresh copy'
+            Write-Host '  [2] Keep the existing folder and continue'
+            Write-Host '  [3] Cancel setup'
+            $existingChoice = Read-MenuChoice -Prompt 'Select [1-3]' -Min 1 -Max 3 -Default 2
+        }
+        if ($existingChoice -eq 1) {
+            Write-Step ("Removing existing folder at {0}..." -f $destination)
+            Remove-Item -LiteralPath $destination -Recurse -Force
+        }
+        elseif ($existingChoice -eq 2) {
+            $useExisting = $true
+        }
+        else {
+            Cancel-Setup
+        }
+    }
+
+    if ($useExisting) {
+        Write-Step ("Using existing folder at {0}..." -f $destination)
+        if (-not (Test-Path -LiteralPath (Join-Path $destination 'gh-tool.ps1') -PathType Leaf)) {
+            throw ("The existing folder does not contain gh-tool.ps1: {0}" -f $destination)
+        }
+    }
+    elseif ($isInRepo) {
+        Write-Step ("Copying the current gh-tool folder to {0}..." -f $destination)
+        Copy-InstallFolder -Source $sourceDir -Destination $destination
+    }
+    else {
+        $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        $null = New-Item -ItemType Directory -Path $tempRoot -Force
+        $cloneDir = Join-Path $tempRoot 'gh-tool'
+        $downloaded = $false
+
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            Write-Step ("Downloading the repo ({0})..." -f $RepoUrl)
+            try {
+                & git clone --depth 1 --quiet $RepoUrl $cloneDir 2>$null
+                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
+                    $downloaded = $true
+                }
+                else {
+                    Write-Warn 'git clone did not finish; trying the zip download instead.'
+                }
+            }
+            catch {
+                Write-Warn 'git clone failed; trying the zip download instead.'
+            }
+        }
+
+        if (-not $downloaded) {
+            $zipPath = Join-Path $tempRoot 'gh-tool.zip'
+            Write-Step ("Downloading the repo ({0})..." -f $RepoZipUrl)
+            Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zipPath -UseBasicParsing
+            Write-Step 'Extracting the zip file...'
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $tempRoot -Force
+            $extracted = Get-ChildItem -LiteralPath $tempRoot -Directory | Where-Object {
+                Test-Path -LiteralPath (Join-Path $_.FullName 'gh-tool.ps1') -PathType Leaf
+            } | Select-Object -First 1
+            if ($null -eq $extracted) {
+                throw 'The downloaded zip did not contain gh-tool.ps1.'
+            }
+            if ($extracted.FullName -ne $cloneDir) {
+                Write-Step 'Renaming folder...'
+                if (Test-Path -LiteralPath $cloneDir) { Remove-Item -LiteralPath $cloneDir -Recurse -Force }
+                Rename-Item -LiteralPath $extracted.FullName -NewName 'gh-tool'
+            }
+            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+        }
+
+        if (-not (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
+            throw 'The downloaded repo does not contain gh-tool.ps1.'
+        }
+
+        Write-Step ("Moving folder to {0}..." -f $destination)
+        Move-InstallFolder -Source $cloneDir -Destination $destination
+    }
+
+    if (-not (Test-Path -LiteralPath (Join-Path $destination 'gh-tool.ps1') -PathType Leaf)) {
+        throw ("gh-tool.ps1 was not found in {0}" -f $destination)
+    }
+    if (-not $useExisting) {
+        # Installed copies do not need git metadata; keeping it out avoids
+        # accidental git commands inside the tool folder.
+        $installedGitDir = Join-Path $destination '.git'
+        if (Test-Path -LiteralPath $installedGitDir) {
+            Remove-Item -LiteralPath $installedGitDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $ghToolPath = Join-Path $destination 'gh-tool.ps1'
+    $skillFile = Join-Path $destination 'SKILL.md'
+
+    if (Test-Path -LiteralPath $skillFile -PathType Leaf) {
+        $newRootPath = $destination
+        $newScriptPath = $ghToolPath
+        $skillContent = [System.IO.File]::ReadAllText($skillFile)
+        $updatedContent = $skillContent.Replace($OldSkillScriptPath, $newScriptPath).Replace($OldSkillRootPath, $newRootPath)
+        if ($updatedContent -ne $skillContent) {
+            Write-Step 'Updating SKILL.md path references...'
+            [System.IO.File]::WriteAllText($skillFile, $updatedContent, [System.Text.UTF8Encoding]::new($false))
+            Write-Ok ("SKILL.md now points to {0}" -f $newScriptPath)
+        }
+        elseif ($skillContent.Contains($newScriptPath)) {
+            Write-Ok 'SKILL.md already points to this install.'
+        }
+        else {
+            Write-Warn ("Could not find the old path in SKILL.md; update it manually to {0}" -f $newScriptPath)
+        }
+    }
+    else {
+        Write-Warn 'SKILL.md was not found in the install folder.'
+    }
+
+    if ($SkipSkill) {
+        Write-Info 'Skipping agent skill install.'
+    }
+    elseif (Test-Path -LiteralPath $skillFile -PathType Leaf) {
+        $targets = @(
+            @{ Name = 'OpenCode';    Path = (Join-Path $userHome '.opencode\skills\gh-tool\SKILL.md'); Detected = (Test-Path -LiteralPath (Join-Path $userHome '.opencode')) },
+            @{ Name = 'Claude Code'; Path = (Join-Path $userHome '.claude\skills\gh-tool\SKILL.md');   Detected = (Test-Path -LiteralPath (Join-Path $userHome '.claude')) },
+            @{ Name = 'Codex';       Path = (Join-Path $userHome '.codex\skills\gh-tool\SKILL.md');    Detected = (Test-Path -LiteralPath (Join-Path $userHome '.codex')) }
+        )
+
+        $installSkill = $true
+        if (-not $Yes) {
+            $installSkill = Read-YesNo -Prompt 'Install the agent skill file (SKILL.md)?' -DefaultYes $true
+        }
+
+        if ($installSkill) {
+            Write-Host ''
+            Write-Info 'Agent skill locations:'
+            $defaultTarget = 1
+            for ($index = 0; $index -lt $targets.Count; $index++) {
+                $target = $targets[$index]
+                $detectedText = if ($target.Detected) { ' (detected)' } else { '' }
+                Write-Host ("  [{0}] {1}{2}" -f ($index + 1), $target.Name, $detectedText)
+                Write-Host ("      {0}" -f $target.Path) -ForegroundColor DarkGray
+            }
+
+            $selected = @($defaultTarget)
+            if (-not $Yes) {
+                $selected = @(Read-SkillSelection -Count $targets.Count -DefaultChoice $defaultTarget)
+            }
+
+            foreach ($selection in $selected) {
+                $target = $targets[$selection - 1]
+                $targetDir = Split-Path -Parent $target.Path
+                if (-not (Test-Path -LiteralPath $targetDir)) {
+                    $null = New-Item -ItemType Directory -Path $targetDir -Force
+                }
+                $sameFile = $false
+                if (Test-Path -LiteralPath $target.Path -PathType Leaf) {
+                    $sourceFull = [System.IO.Path]::GetFullPath($skillFile)
+                    $targetFull = [System.IO.Path]::GetFullPath($target.Path)
+                    if ($sourceFull -ieq $targetFull) { $sameFile = $true }
+                }
+                if ($sameFile) {
+                    Write-Ok ("{0} skill is already in place: {1}" -f $target.Name, $target.Path)
+                }
+                else {
+                    Copy-Item -LiteralPath $skillFile -Destination $target.Path -Force
+                    Write-Ok ("Installed {0} skill: {1}" -f $target.Name, $target.Path)
+                }
+                $installedSkillPaths += $target.Path
+            }
+        }
+    }
+
+    # -----------------------------------------------------------------------
+    # Phase 2: GitHub accounts
+    # -----------------------------------------------------------------------
+    Write-Phase 2 'GitHub accounts'
+
+    if ($SkipAccounts) {
+        Write-Info 'Skipping account setup.'
+    }
+    else {
+        try { Set-LauncherOffered -ToolDir $destination }
+        catch { Write-Warn 'Could not prepare the tool state file.' }
+
+        $addedAccounts = @()
+        while ($true) {
+            $username = Read-GitHubUsername
+            $accountsInfo = Get-AccountsInfo -ToolDir $destination
+            $alreadyExists = $accountsInfo.Ids -contains $username
+
+            if ($alreadyExists) {
+                Write-Info ("Account '{0}' already exists. You can update its token." -f $username)
+            }
+            else {
+                Write-Host ''
+                Write-Info 'Create a GitHub classic token here (scopes repo and workflow are prefilled):'
+                Write-Host '  https://github.com/settings/tokens/new?scopes=repo,workflow&description=gh-tool' -ForegroundColor White
+                Write-Info 'Set expiration to "No expiration" so the tool keeps working.'
+                Write-Info 'The token input is hidden and stored only in gh-accounts.json.'
+                Write-Host ''
+                $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('aa', $username)
+                if ($code -ne 0) {
+                    Write-Warn ("Could not add account '{0}'." -f $username)
+                    if ($Yes) { throw ("Could not add account '{0}'." -f $username) }
+                    if (-not (Read-YesNo -Prompt 'Try a different username?' -DefaultYes $true)) { Cancel-Setup }
+                    continue
+                }
+            }
+
+            $tokenSaved = $false
+            while (-not $tokenSaved) {
+                $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('at', $username)
+                if ($code -eq 0) {
+                    $tokenSaved = $true
+                    Write-Ok ("Token saved for '{0}'." -f $username)
+                }
+                else {
+                    Write-Warn 'The token was not saved.'
+                    if ($Yes) { throw ("Could not save the token for '{0}'." -f $username) }
+                    if (-not (Read-YesNo -Prompt 'Try entering the token again?' -DefaultYes $true)) { Cancel-Setup }
+                }
+            }
+
+            $accountsInfo = Get-AccountsInfo -ToolDir $destination
+            if (-not $accountsInfo.Default) {
+                $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('au', $username)
+                if ($code -eq 0) { Write-Ok ("Active account is now '{0}'." -f $username) }
+            }
+            elseif ($accountsInfo.Default -ne $username) {
+                if (-not $Yes) {
+                    $makeDefault = Read-YesNo -Prompt ("Make '{0}' the default account instead of '{1}'?" -f $username, $accountsInfo.Default) -DefaultYes $false
+                    if ($makeDefault) {
+                        $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('au', $username)
+                        if ($code -eq 0) { Write-Ok ("Active account is now '{0}'." -f $username) }
+                    }
+                }
+            }
+
+            if ($addedAccounts -notcontains $username) { $addedAccounts += $username }
+
+            if ($Yes) { break }
+            if (-not (Read-YesNo -Prompt 'Add another GitHub account?' -DefaultYes $false)) { break }
+        }
+
+        if ($addedAccounts.Count -gt 0 -and -not $Yes) {
+            if (Read-YesNo -Prompt 'Verify the saved token(s) with GitHub now?' -DefaultYes $true) {
+                Write-Step 'Checking tokens with GitHub...'
+                $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('av')
+                if ($code -ne 0) {
+                    Write-Warn ("Token verification reported a problem. Rerun it later with: & '{0}' av" -f $ghToolPath)
+                }
+            }
+        }
+    }
+
+    # -----------------------------------------------------------------------
+    # Phase 3: launcher + health check + summary
+    # -----------------------------------------------------------------------
+    Write-Phase 3 'Finish'
+
+    $launcherInstalled = $false
+    if (-not $SkipLauncherPrompt) {
+        $installLauncher = $true
+        if (-not $Yes) {
+            $installLauncher = Read-YesNo -Prompt "Install the short 'g' command in your PowerShell profile?" -DefaultYes $true
+        }
+        if ($installLauncher) {
+            Write-Step 'Installing the g launcher...'
+            $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('ins')
+            if ($code -eq 0) {
+                $launcherInstalled = $true
+                Write-Ok 'Launcher installed. Open a new PowerShell window to use g.'
+            }
+            else {
+                Write-Warn ("Launcher install did not finish. Run later: & '{0}' ins" -f $ghToolPath)
+            }
+        }
+    }
+
+    if (-not $SkipHealthCheck) {
+        Write-Step 'Running the health check (dr)...'
+        $previousLocation = Get-Location
+        try {
+            Set-Location -LiteralPath $destination
+            $code = Invoke-ToolCommand -ToolPath $ghToolPath -ToolArgs @('dr')
+        }
+        finally {
+            Set-Location -LiteralPath $previousLocation
+        }
+        if ($code -eq 0) {
+            Write-Ok 'Health check passed.'
+        }
+        else {
+            Write-Warn ("Health check reported issues. Rerun it with: & '{0}' dr" -f $ghToolPath)
+        }
+    }
+
+    Write-Host ''
+    Write-Host 'Setup complete.' -ForegroundColor Green
+    Write-Host ("  Install folder : {0}" -f $destination)
+    foreach ($skillPath in $installedSkillPaths) {
+        Write-Host ("  Skill          : {0}" -f $skillPath)
+    }
+    $finalAccounts = Get-AccountsInfo -ToolDir $destination
+    if ($finalAccounts.Ids.Count -gt 0) {
+        $activeLabel = if ($finalAccounts.Default) { $finalAccounts.Default } else { 'none' }
+        Write-Host ("  Accounts       : {0} ({1} saved, active: {2})" -f ($finalAccounts.Ids -join ', '), $finalAccounts.Ids.Count, $activeLabel)
+        Write-Host ("  Accounts file  : {0}" -f $finalAccounts.Path)
+    }
+    Write-Host ''
+    Write-Info 'Next steps:'
+    if ($launcherInstalled) {
+        Write-Host '  - Open a new PowerShell window and run: g h' -ForegroundColor Gray
+    }
+    Write-Host ("  - Cheat sheet: & '{0}' h" -f $ghToolPath) -ForegroundColor Gray
+    Write-Host ("  - Read the docs: {0}" -f (Join-Path $destination 'README.md')) -ForegroundColor Gray
+}
+catch {
+    if ($_.Exception -is [System.OperationCanceledException]) {
+        Write-Info 'Setup cancelled.'
+    }
+    else {
+        Write-Fail $_.Exception.Message
+        if ($_.ScriptStackTrace) {
+            Write-Host $_.ScriptStackTrace -ForegroundColor DarkGray
+        }
+        $exitCode = 1
+    }
+}
+finally {
+    if ($tempRoot -and (Test-Path -LiteralPath $tempRoot)) {
+        try { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+        catch { }
+    }
+}
+
+exit $exitCode

@@ -2,6 +2,14 @@
 
 ---
 
+## [ v0.0.2 ]
+
+**⬩ whats new**
+
+- add interactive setup script and mit license
+
+---
+
 ## [ v0.0.1b ]
 
 ---
