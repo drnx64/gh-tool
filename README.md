@@ -62,6 +62,20 @@ cd .\gh-tool
 .\setup.ps1
 ```
 
+### Option C - one-liner (download and run automatically)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/drnx64/gh-tool/main/setup.ps1 | iex"
+```
+
+With PowerShell 7:
+
+```powershell
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/drnx64/gh-tool/main/setup.ps1 | iex"
+```
+
+This downloads `setup.ps1` from GitHub and runs it right away. If you prefer to inspect the script first, use Option A or B instead.
+
 When run from inside a clone, setup copies that checkout to the location you choose and leaves the original clone untouched.
 
 The token link uses a classic token with `repo` and `workflow` scopes prefilled. Choose **No expiration** so the tool keeps working. The script asks before moving anything and never prints or uploads your PAT; on Windows, tokens are encrypted with DPAPI by `gh-tool.ps1` itself.

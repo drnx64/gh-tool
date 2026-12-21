@@ -55,6 +55,19 @@ $tempRoot = ''
 $destination = ''
 $installedSkillPaths = @()
 
+$scriptPath = ''
+try {
+    $commandPathProperty = $MyInvocation.MyCommand.PSObject.Properties['Path']
+    if ($null -ne $commandPathProperty -and $commandPathProperty.Value) {
+        $scriptPath = [string]$commandPathProperty.Value
+    }
+}
+catch { }
+if (-not $scriptPath) {
+    $psCommandPathVar = Get-Variable -Name 'PSCommandPath' -ValueOnly -ErrorAction SilentlyContinue
+    if ($psCommandPathVar) { $scriptPath = [string]$psCommandPathVar }
+}
+
 # ---------------------------------------------------------------------------
 # Output helpers (ASCII only so Windows PowerShell consoles stay readable)
 # ---------------------------------------------------------------------------
@@ -356,7 +369,7 @@ try {
     }
 
     $scriptDir = ''
-    if ($MyInvocation.MyCommand.Path) { $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    if ($scriptPath) { $scriptDir = Split-Path -Parent $scriptPath }
     $isInRepo = $false
     if ($scriptDir -and
         (Test-Path -LiteralPath (Join-Path $scriptDir 'gh-tool.ps1') -PathType Leaf) -and
@@ -712,4 +725,6 @@ finally {
     }
 }
 
-exit $exitCode
+if ($scriptPath) {
+    exit $exitCode
+}
