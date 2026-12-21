@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "default": "",
+  "accounts": [
+    {
+      "id": "your-account-id",
+      "login": "your-github-login",
+      "token": "",
+      "gitName": "",
+      "gitEmail": ""
+    }
+  ]
+}

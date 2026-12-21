@@ -1,0 +1,20 @@
+# local tool state and secrets - never commit these
+gh-accounts.json
+gh-tool.state.json
+gh-tool.journal.json
+.env
+.env.*
+*.env
+
+# python / editor / OS noise
+__pycache__/
+*.pyc
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# base
+!.env.example
+*.log

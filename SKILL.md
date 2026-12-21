@@ -1,0 +1,446 @@
+---
+name: "gh-tool"
+description: "Use for ANY Git or GitHub operation, including commit, push, branch, switch, pull request, issue, tag, release, status, log, diff, sync, restore, undo, and choosing between the user's GitHub accounts. All of it goes through the user's gh-tool.ps1 at C:\\Users\\ADMIN\\Projects\\.opencode\\gh-tool\\gh-tool.ps1, whose cheat sheet (h) must be run before first use. Never run raw git commit or git push for anything the script covers."
+---
+
+# gh-tool: the user's Git and GitHub workflow
+
+The user always uses `gh-tool.ps1` for Git and GitHub work and has asked that every agent do the same. This skill has three parts: how to use the script (Part 1), the complete shortcut reference (Part 2), and the Git policy that applies around it (Part 3).
+
+The script has two ways to be driven, and both work:
+
+- **Short verbs (preferred):** `sh fix login bug`, `c tweak copy`, `st`, `lo 5`. One or two or three letters, then plain words with no quotes.
+- **Long options (original style):** `-m "fix: login bug" -a --pr`, `--status`, `--log --count 5`. Everything that worked before still works unchanged.
+
+If the script and this skill disagree, trust the script (see its `h` cheat sheet and the help block at the top of the file).
+
+---
+
+## Part 1: Using gh-tool.ps1 (mandatory workflow)
+
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.1.0 or newer, modular)
+
+**Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
+
+- `gh-tool.ps1`: the entry file. Always call this one, never a module. It holds the help block, the parameters, and the module loader.
+- `gh-tool\` (inside that root): the numbered modules `01-…` to `23-…`. They must stay next to `gh-tool.ps1`. A missing module stops the script with a clear error.
+- `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`: created by the tool in the same root. They hold PATs, settings and undo history. Never read, print or commit them.
+- Optional: `build-single-file.ps1` (bundles everything into one script) and `tests\Invoke-GhToolTests.ps1` (offline tests).
+
+Use it for staging, committing, pushing, branching, pull requests, issues, tags, releases, status, log, diff, sync, stash, rebase, merge, repository creation, and account selection. Do not run raw `git add`, `git commit`, `git push`, `git tag`, `gh pr create`, or similar mutating commands for anything the script covers.
+
+### 1. First run: what to do once per session and once per machine
+
+**Every session, before the first Git or GitHub operation:**
+
+1. Run the cheat sheet: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" h`. It lists every verb, its arguments, and what it does. `h <verb>` shows details for one verb.
+2. Read the help block at the top of the script (`.SYNOPSIS` through `.NOTES`) and the `.PARAMETER` entries. They are the source of truth for flags, defaults, and examples. Read it with your file-reading tool. Do not rely on memory of an earlier session.
+3. Check the version in `.NOTES`. If it is different from what you last read, or the file changed since, re-read the top of the file and re-run `h`.
+4. Run `st` (or `--status`) inside the target repository to see the branch, working tree, ahead/behind, remote owner, account, and open PRs.
+
+**Health check:** if anything behaves oddly (missing token, wrong account, launcher, git too old), run `dr`. It checks PowerShell, git, modules, accounts, PAT storage, the GitHub API, the launcher and the current repository, and prints what to fix.
+
+**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
+
+**First run of the tool itself (the `g` launcher offer):**
+
+- The first time the script runs in an interactive PowerShell window, it asks once whether to install a short `g` command into the user's PowerShell profile. That is a question for the human. It is silent in non-interactive runs, so an agent will normally never see it.
+- Agents must not run `ins` (it edits the user's PowerShell profile) unless the user asks. `ins show` is read-only and safe. `ins remove` removes the launcher.
+- `g` is a profile function. It does not exist in `powershell -NoProfile`, so an agent always calls the script by its full path, never `g`.
+- If the user says the offer appeared and they said no, they can install later with `.\gh-tool.ps1 ins`.
+
+### 2. How to invoke it (every time)
+
+- Run it from inside the target repository. It finds the repository from the current directory, so change into the project root first.
+- In PowerShell: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. From another shell: `powershell -NoProfile -File "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. If the execution policy refuses to load the file, add `-ExecutionPolicy Bypass`.
+- Words after a verb need no quotes: `sh fix login redirect` becomes the commit subject `fix: login redirect` (the type is inferred and a redundant leading word is dropped). Quote text only when a shell would otherwise split or interpret it.
+- Verbs are unique, so there is never ambiguity between two commands. The first word decides: if it is a verb, shortcut mode applies, otherwise the long-option parser does.
+- Any verb accepts the global flags in section 4. Put them after the words.
+- Preview first when unsure: add `--dry-run`. It prints every git command and API request without changing anything.
+- If the script relaunches itself in a new elevated window (a UAC prompt), stop and tell the user. You cannot see that window.
+- Agents run without a keyboard, so anything that needs a prompt (a hidden PAT entry, a typed confirmation) cannot be answered. Use `--yes` only where Part 1 section 6 allows it, and never run `at`.
+
+### 3. Always do this (every Git task)
+
+1. `st` and `df` (or `df --stat`) to see what is changed and what is not yours. See Part 3.5.
+2. If the working tree contains changes unrelated to your task, do not use `sh`, `c`, `cm` or `-a`. Stage only your files with `--paths a b c` and commit those.
+3. Pick the right verb: `c` for a normal commit and push to the current branch, `cm` for a local-only commit, `pr` or `sh` to open a pull request (see section 6 for which need approval).
+4. Run with `--dry-run` first when the situation is new or unclear, then for real.
+5. Read the Execution Summary: `SUCCESS` is done, `COMPLETED WITH WARNINGS` means a step was skipped or warned, `FAILED` carries an error and a hint. Report warnings and failures. Do not retry blindly.
+6. Verify: `lo 1` (or `--log --count 1`) and `st`. Then report the commit hash, branch, account, any links the script printed, and the exact call you made (never with secrets).
+
+### 4. Global flags (work with any verb)
+
+| Flag | Effect |
+|---|---|
+| `--dry-run` | Print everything, change nothing. |
+| `--yes` (`-y`) | Confirm destructive actions without prompting. Needs the user's approval (section 6). |
+| `--account <id>` | Act as that account for this run only. |
+| `--branch <name>` | Target branch. |
+| `--draft` | Open the PR as a draft. Drops auto-merge. |
+| `--allow-secrets` | Commit even if the secret scan flags something. Needs the user's approval. |
+| `--auto-branch` | When on the default branch, create a branch named from the message first. |
+| `--auto-type` | Infer the conventional commit type from the message and changed paths. |
+| `--auto-message` | Write the commit message from the changed files when none is given. |
+| `--no-push` | Commit locally, skip the push. Cannot be combined with `--pr` or `--force`. |
+| `--keep` | With `mg`, keep the PR branch instead of deleting it. |
+| `--squash` / `--rebase` / `--merge` / `--merge-method <m>` | Merge method. Default comes from `cfg` (`mergeMethod`, initially `merge`). |
+| `--public` | With `in` or `gi`, make it public. Private or secret is the default. |
+| `-v` | Verbose log. |
+| `--skip-checks` | Skip the `preCommit` commands from the repository's `.gh-tool.json`. Needs the user's approval. |
+| `--allow-large` | Commit files over the size limit (default 5 MB) or files inside `node_modules`, `.venv` and similar. Needs the user's approval. |
+| `-e` / `--edit` | Preview and edit the PR title and body before the PR is created. Needs a keyboard, so agents do not use it. |
+
+### 5. Behaviors you must account for
+
+- **`sh` and `c` push.** `c`, `sh`, `pr`, `am`, `-m`, `-a`, `-b`, `-f`, and `--pr` all reach the push step. For a commit that stays local, use `cm` or add `--no-push`.
+- **`sh` is the biggest hammer:** it stages everything, commits, pushes, opens a PR, and arms auto-merge, branching off main for you if you are on it. Auto-merge lands code on the default branch, so use `sh` only with the user's approval, or use `sh --draft` (no auto-merge), or do it in steps with `c` then `pr`.
+- `-a` and all-staging verbs run `git add -A`, excluding every `.env` file and any path matched by `.gh-toolignore` at the repository root. An explicit `--paths` stages a file even if `.gh-toolignore` lists it.
+- With nothing staged, the commit step is skipped with a warning.
+- **Secret scan:** every commit scans the staged diff for tokens and keys (and path rules such as key files). A hit blocks the commit with the file and line. Do not bypass with `--allow-secrets` yourself. Unstage the file (`us <file>`), remove the secret, and tell the user. Any real token that was exposed must be rotated by the user.
+- **Destructive actions ask first:** `rs` (discard changes), force-pushing a protected branch (default: main, master, develop, dev; change with `cfg protectedBranches`), `bd` (delete branch), `rd` (delete repository, asks the user to type its name). Without `--yes` and without a keyboard they fail with `Confirmation needed`. That failure is correct: ask the user.
+- `pr` and `--pr` are refused from the default branch. Use `br <name>` first, or `--branch <name>`.
+- `-f` / `--force` means `--force-with-lease`. `--amend` of an already pushed commit needs `-f` to push. `am` folds changes into the last commit and force-pushes with lease.
+- `--auto-merge` needs `--pr`, cannot be combined with `--draft`, and needs the `gh` CLI.
+- `--tag` creates and pushes an annotated tag (`tg <tag>`). `--release` needs `--tag` (`rel <tag>` does both and generates notes). `--issue` needs `--issue-title` (`is <title>` does it).
+- Inspection, review, account, and quick actions run alone, one action per call. Mixing them with commit flags is rejected.
+- **Tokens:** verbs that stay on this computer (`lo`, `df`, `bl`, `sc`, `br`, `ck`, `cm`, `un`, `ss`, `sp`, `sl`, `us`, `rs`, `ig`, `lc` and similar) need no token and no GitHub remote. Verbs that call GitHub need a PAT from an account, `.env`, or the environment.
+- **Default-branch detection** is cached for 7 days per repository in `gh-tool.state.json`. API reads retry with backoff on network errors, rate limits, and 5xx responses.
+- **Smart commit messages:** with `--auto-message` the script writes the message from the diff (type, scope and verb), for example `chore: update 2 files`. Always check it and pass a real conventional message for anything meaningful.
+- **Large-file guard:** staged files over the limit, and anything in `node_modules`, `.venv`, `__pycache__`, `bin/Debug`, `obj` and similar, block the commit. Fix it with `ig node` or `us <path>`. Do not use `--allow-large` yourself.
+- **Per-repository settings:** a `.gh-tool.json` at the repository root may set `mergeMethod`, `protectedBranches`, `maxFileMegabytes` and `preCommit` (a list of commands run before every commit, for example tests or lint). It wins over the global `cfg` values. The `preCommit` commands run on this computer, so the script asks the user to approve each exact list once. Never approve it for the user with `--yes`, and do not edit `preCommit` unless the user asked.
+- **Undo journal:** before risky actions (`un`, `bd`, `cl`, `rb`, `pl`, `rv`, `mg`, `am`, `rs`, `sk`) the script records branch positions and a safety stash. `oo` reverses the last one. It never undoes a push or anything done on GitHub.
+- **Merge guards:** `mg` refuses a pull request that has merge conflicts or requested changes, and tells you why. Fix that first (`ub`, `cf`) instead of forcing it.
+- **Auto-merge without the `gh` CLI:** the script falls back to the GitHub API. If that fails it warns and the PR is still created.
+- **Needs a keyboard:** `pk` (picker) and `--edit` cannot run without a terminal. Use `br`, `ck`, `sp` instead.
+
+### 6. Authorization
+
+- **Covered by the standing instruction (no need to ask each time):** every read-only look (`st`, `lo`, `df`, `bl`, `sl`, `cf`, `sc`, `pv`, `wf`, `il`, `rp`, `ver`, `cfg` with no value, `h`, `dr`, `oo list`, `mr`, `sk` with no name, `up`), staging the files for your task, committing, and pushing without force to the current or a new branch, after you reviewed status and diff. That is `c`, `cm`, `br`, `ck`, `ss`, `sp`, `us`, `sy`, `pl`.
+- **Use only when the user's request calls for it:** `pr`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`.
+- **Needs explicit approval each time:** `sh` (arms auto-merge), `mg` (merges and deletes the branch), `--auto-merge`, `-f` / `--force`, `am`, `rs` and any `--yes`, `bd`, `cl`, `rd`, `vs` (changes visibility), `pg`, `--allow-secrets`, `--allow-large`, `--skip-checks`, `bp` (pushes, tags and publishes a release), `--amend` of a pushed commit, and anything else listed under Part 3.5. The script's own confirmation does not replace the user's approval.
+- **Never, unless the user asks:** `at` (prompts for a PAT), `ar`, `an`, `au`, `aa`, `ae`, `ap` (changes which identity acts), `ins`, `cfg <key> <value>`.
+
+### 7. Accounts and secrets
+
+- Two GitHub accounts are configured: `chqrlzz-dev` and `drnx64`. Select one with `--account <id>`. Use the account the user names or the one that owns the repository. `st` shows the remote owner and the account row. If it is unclear, run `ac` (it never prints a PAT) and ask the user. Never guess, because a wrong identity pushes and authors as the wrong person.
+- **Account choice order:** `--account` for this run, then the account pinned to this repository (`ap`), then the active account (`au`), then a legacy `GITHUB_TOKEN` from `.env` or the environment. `ap` with no id shows the pin.
+- `av` checks every PAT: owner, scopes, and expiry. A stored login that does not match its PAT is corrected and reported.
+- On Windows the PATs in `gh-accounts.json` are encrypted with DPAPI (after `ae`, or when saved by a current version). They only decrypt for the same Windows user on the same machine. A locked PAT shows as `PAT locked` in `ac`.
+- Never open, print, copy, or commit `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, or any `.env` token, and never paste a token into a command. These files do not belong inside a project repository.
+
+### 8. Verify and report
+
+- Read the Execution Summary. Report `COMPLETED WITH WARNINGS` and `FAILED` outcomes with their hint.
+- After a commit or push, confirm with `lo 1` and `st`, then report the commit hash, branch, account, and links.
+- Include the call you made (never with secrets) in your final report to the user.
+
+### 9. When the script cannot do it
+
+- If the script is missing, unreadable, or fails to run, show the exact error and ask. Do not silently fall back to raw `git commit` or `git push`.
+- Stash, rebase, merge, revert, init, clone, fork, tags, branch deletion, and pull are now covered by verbs (Part 2). Still outside the script: cherry-pick, deleting a tag, adding a remote, bisect, submodules. Say so and propose the raw command. Read-only raw Git (`status`, `diff`, `log`) needs no approval. Ask before any mutating raw command.
+
+---
+
+## Part 2: Shortcut reference
+
+Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> <words...> [flags]`. `[x]` is optional, `<x>` is required. `[number]` defaults to the pull request whose branch is the current branch.
+
+### Ship and commit
+
+| Verb | What it does |
+|---|---|
+| `sh [message]` | Stage all, commit, push, open a PR, arm auto-merge. Branches off main for you. Needs approval. |
+| `c [message]` | Stage all, commit, push the current branch. |
+| `cm [message]` | Stage all and commit locally, no push. |
+| `am [message]` | Fold all changes into the last commit and force-push with lease. Needs approval. |
+| `pr [title]` | Push the current branch and open a pull request. |
+| `tg <tag>` | Create and push an annotated tag. |
+| `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
+| `vc <subject> [section: item; ...]` | Versioned commit: auto `vX.Y.Z[letter]`, lowercase template body, `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. |
+
+### Look around (read-only)
+
+| Verb | What it does |
+|---|---|
+| `st` | Branch, working tree, ahead/behind, open PRs. |
+| `lo [count] [text]` | Recent commits. A number sets the count, words filter messages. |
+| `df [paths] [--staged] [--stat]` | Working tree diff. Also `--between main`. |
+| `sy` | Fetch everything and fast-forward the current branch. |
+| `cf [abort\|mine\|theirs [files]]` | Show merge/rebase state and conflicted files. `abort` backs out. `mine` or `theirs` keeps that side for the conflicted files (all, or the ones named) and marks them resolved. Asks first. |
+| `mr <verb>` | Run a read-only verb (`st`, `lo`, `bl`, `sy`, `pl`, `sc`, `df`, `sl`) in every repository under the current folder. Failures are listed at the end. |
+
+### Branches
+
+| Verb | What it does |
+|---|---|
+| `br <name>` | Switch to a branch, creating it if missing. Several words join with `-`. `br -` goes back. |
+| `ck <ref>` | Check out a branch, tag, or commit. Never creates. |
+| `bl` | List local branches with last commit and upstream state. |
+| `bd <name>` | Delete a branch locally and on the remote. Asks first. |
+| `cl` | Delete local branches that are merged or whose upstream is gone. |
+
+### History and undo
+
+| Verb | What it does |
+|---|---|
+| `un [count]` | Undo the last commit(s), keeping the changes staged. Warns if already pushed. |
+| `rv <commit>` | Revert a commit and push the revert. |
+| `ss [message]` | Stash everything, untracked files included. |
+| `sp` | Pop the latest stash. |
+| `sl` | List stashes. |
+| `pl` | Pull with rebase and autostash. |
+| `rb [base]` | Fetch and rebase onto the default (or given) branch. |
+| `us <paths>` | Unstage paths, keeping the edits. |
+| `rs <paths>` | Throw away changes to paths. Asks first. |
+
+### Pull requests
+
+| Verb | What it does |
+|---|---|
+| `pv [number]` | Pull request status with checks. |
+| `wt [number]` | Wait for the pull request checks to finish. |
+| `ub [number]` | Merge the base branch into the pull request branch. |
+| `bs <base> <number>` | Re-target a pull request onto another base branch. |
+| `mg [number] [--squash\|--rebase]` | Merge the PR, delete its branch (unless `--keep`), return to main and update it. Needs approval. |
+| `co [number] <text>` | Comment on a pull request or issue. |
+| `cx [number]` | Close a pull request or issue. |
+| `ro [number]` | Reopen a pull request or issue. |
+| `lb [number] <labels>` | Add labels (comma or space separated). |
+| `rr [number] <users>` | Request reviewers on a pull request. |
+
+### Issues and CI
+
+| Verb | What it does |
+|---|---|
+| `is <title>` | Create an issue (`--issue-body` for details). |
+| `il` | List open issues. |
+| `wf` | Recent workflow runs for this branch. |
+| `rn` | Re-run the failed jobs of the latest run on this branch. |
+
+### Repositories
+
+| Verb | What it does |
+|---|---|
+| `in [name] [template]` | `git init` + GitHub repo + origin + first commit + push. `--public` for public (private by default). |
+| `cn <owner/repo> [folder]` | Clone with the selected account. |
+| `fk [owner/repo]` | Fork a repository (defaults to this one). |
+| `rp [count]` | List your repositories, most recently updated first. |
+| `rd <owner/repo>` | Delete a GitHub repository. Asks the user to type its name. Needs approval. |
+| `vs <public\|private>` | Change this repository's visibility. Needs approval. |
+| `gi <files> [--public]` | Share files as a gist (secret unless `--public`). |
+| `pg` | Turn on GitHub Pages for the default branch and print the URL. |
+
+### Undo, release, stacks, picker
+
+| Verb | What it does |
+|---|---|
+| `oo [list]` | Undo the tool's last action: moves the branch back, restores deleted branches and discarded changes (from the safety stash). Asks first. `oo list` shows the history. Cannot undo a push. |
+| `bp [major\|minor\|patch]` | Release bump (default `patch`): writes `CHANGELOG.md` from conventional commits since the last tag, sets `package.json` version, commits `chore(release): vX`, pushes, tags, publishes the GitHub release. Default branch and clean tree only. Needs approval. Use `--dry-run` to see the notes first. |
+| `sk [name\|sync]` | Stacked branches. `sk` shows the stack, `sk <name>` creates a branch on top of the current one, `sk sync` rebases the whole chain after a lower branch changed. |
+| `pk [branches\|stashes]` | Numbered picker to switch branch or apply a stash. Terminal only. |
+
+### Files and safety
+
+| Verb | What it does |
+|---|---|
+| `ig <templates>` | Add `.gitignore` rules. Templates: base, web, node, python, dotnet, java, windows, vscode. |
+| `lc [mit\|unlicense]` | Write a LICENSE file. |
+| `sc [history [count]]` | Scan staged (or changed) files for tokens and keys. Read-only, run it before any commit that touches config files. `sc history` scans past commits on every branch (default 300) and masks what it finds. |
+
+### Accounts
+
+| Verb | What it does |
+|---|---|
+| `ac` | List accounts (never prints a PAT). |
+| `au <id\|none>` | Use this account from now on. User-only. |
+| `at <id>` | Paste and store a PAT, input hidden. User-only, an agent cannot answer the prompt. |
+| `av` | Check every PAT: owner, scopes, expiry. |
+| `aa <id>` | Add an account. User-only. |
+| `ar <id>` | Remove an account and its PAT. User-only. |
+| `an <old> <new>` | Rename an account, keeping its PAT. User-only. |
+| `ap [id\|none]` | Pin an account to this repository. No id shows the pin. |
+| `ae` | Encrypt stored PATs with Windows DPAPI. User-only. |
+
+### Tool
+
+| Verb | What it does |
+|---|---|
+| `cfg [key] [value]` | Show or change settings (`mergeMethod`: merge, squash, rebase; `protectedBranches`). Changing is user-only. |
+| `ver` | Tool version, script location, accounts file, settings file, PowerShell and Git versions. |
+| `ins [remove\|show]` | Install, remove, or show the `g` launcher and tab completion. User-only (edits the PowerShell profile). |
+| `h [verb]` | Cheat sheet, or details for one verb. |
+| `dr` | Health check of the tool, git, accounts, PAT storage, API, launcher and the current repository. Read-only. Fails if a check is red. |
+| `up [url]` | Look for a newer version at the `cfg updateUrl` address (https only). Reports only and never replaces files. |
+
+Help aliases: `help`, `--help`, `-h` all behave like `h`. Running the script with no arguments in a terminal shows the cheat sheet and opens a small `g` prompt for the human. An agent never uses it.
+
+### Common recipes
+
+| Intent | Call |
+|---|---|
+| Commit everything and push | `c fix login redirect` |
+| Commit only my files and push | `-m "fix(auth): handle expired session" --paths src/auth.js src/session.js` |
+| Local commit only | `cm wip parser rewrite` |
+| New branch, commit, open PR (no auto-merge) | `br add-search` then `c add search box` then `pr add search box` |
+| Full ship (with approval) | `sh add search box` |
+| Same, as a draft, no auto-merge | `sh add search box --draft` |
+| Conventional commit with shortcuts | `-m "add chips" -a -t f -s u` gives `feat(ui): add chips` |
+| Work from a fresh main | `-b <branch> -From main -m "<msg>" -a` |
+| Preview anything | add `--dry-run` |
+| Wait for CI then merge (with approval) | `wt` then `mg` |
+| Undo a local mistake, keep the work | `un` |
+| Pull latest | `pl` (or `sy` for fast-forward only) |
+| Act as the other account once | add `--account drnx64` |
+| Undo my last commit/delete/restore by this tool | `oo` (list first with `oo list`) |
+| Cut a release | `bp --dry-run`, show the user the notes, then `bp minor` with approval |
+| Resolve a conflict keeping my side | `cf` to list, then `cf mine <files>` |
+| Check the whole setup | `dr` |
+| Status of every repo in a folder | `mr st` |
+
+Type shortcuts for `-t`: `f` feat, `fx` fix, `ch` chore, `d` docs, `t` test, `rf` refactor, `pf` perf, `s` style, `b` build, `ci` ci, `rl` revert. Scope shortcuts for `-s`: `u` ui, `d` data, `p` pipeline, `lg` logic, `s` server, `b` build, `dp` deps, `tl` tooling, `ic` icons, `ci` ci. Other lowercase scopes are kept literally. Messages follow Part 3.2.
+
+### Original long-option reference (still supported)
+
+`-m/--message`, `-a/--all`, `-p/--paths`, `-b/--branch`, `-From`, `--pr`, `--pr-title`, `--pr-body`, `--draft`, `--auto-merge`, `--status`, `--log --count`, `--diff --stat`, `--show <ref>`, `--grep <text>`, `--check-ignore <path>`, `--sync`, `--switch`, `--checkout`, `--restore --staged --path`, `--pr-status`, `--watch --number <n> --timeout <s>`, `--base`, `--update-branch`, `--tag`, `--release`, `--issue --issue-title`, `--repo-create`, `--account`, `--accounts`. Use the verbs unless a flag has no verb.
+
+---
+
+## Part 3: Git policy
+
+### 3.1 Commit policy
+
+When developing or modifying code inside an existing Git repository (perform every commit and push through gh-tool.ps1, Part 1):
+
+- Commit each completed, logically grouped set of AI-generated changes.
+- Do not leave completed AI-generated changes uncommitted when the repository workflow permits.
+- Use meaningful, descriptive commit messages.
+- Keep commits logically organized and do not combine unrelated changes.
+- Review changes before committing and include only intended files.
+- Never include unrelated user modifications.
+- Never commit secrets or sensitive files.
+- Do not commit knowingly broken or incomplete work as finished.
+
+### 3.2 Commit message format
+
+Prefer Conventional Commits:
+
+```
+<type>(<scope>): <description>
+```
+
+| Type | Use for |
+|---|---|
+| `feat` | New functionality |
+| `fix` | Bug fix |
+| `refactor` | Restructuring without intended behavior changes |
+| `perf` | Performance improvement |
+| `style` | Formatting or styling changes |
+| `docs` | Documentation changes |
+| `test` | Test additions or modifications |
+| `build` | Build system or dependency changes |
+| `ci` | Continuous integration changes |
+| `chore` | Maintenance tasks |
+
+When you use a verb with plain words, the script infers the type for you, but it cannot know the scope. For anything meaningful, pass an explicit conventional message (`-m "fix(auth): ..."`) or use `-t` and `-s`.
+
+Examples:
+
+```
+feat(auth): add persistent user authentication
+fix(dashboard): resolve incorrect statistics calculation
+perf(search): reduce redundant filtering operations
+refactor(storage): centralize browser storage operations
+style(header): improve responsive navigation layout
+docs(readme): document installation and deployment
+```
+
+#### S-tier message template (agents: use this for every commit you write)
+
+Header plus a two-line body. Multi-line messages pass through the tool unchanged; only the subject line is ever rewritten.
+
+```
+<type>(<scope>): <imperative summary of what changed>
+
+Why: <root cause or reason for change>
+Test: <how to verify the change works>
+```
+
+Rules for the header:
+
+1. `<type>` from the table above, `<scope>` only when it is real (module, package, or folder that owns the change).
+2. Imperative summary — no vague labels (`fix`, `wip`, `final fix`, `updates`), no bare file names (`Update index.js`), no trailing period.
+3. Say what changed, not which files were touched.
+
+Rules for the body:
+
+1. `Why:` — the root cause for a fix, the reason for anything else. One line. Never "because it was broken."
+2. `Test:` — the exact command or manual step that proves it (`npm test`, `cargo test -p core`, "open /settings and save twice"). Never "tested manually" without saying how.
+3. Both lines are placeholders you must fill with real content. Never commit the literal `<...>` text.
+4. For trivial one-file changes with no real root cause, omit the body and keep the one-line subject.
+
+Example:
+
+```
+fix(auth): refresh expired session tokens before API calls
+
+Why: the token expired mid-session, so every request after 60 minutes failed with 401.
+Test: set TOKEN_TTL=5s, wait 6s, click Save — the request succeeds without a reload.
+```
+
+The commit message can also be passed as multiple words: `c fix auth refresh expired session tokens`. For anything with a body, pass it explicitly with `-m` using a quoted multi-line string.
+
+### 3.3 Detailed commit messages
+
+For substantial changes, explain what changed, why it changed, important implementation details, bug fixes, performance improvements, and compatibility considerations. Multi-line messages are supported, and only the subject line is rewritten.
+
+### 3.4 Versioning
+
+Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH` with optional lowercase hotfix letter (`MAJOR.MINOR.PATCH[letter]`, e.g. `v1.2.10a`).
+
+- **MAJOR (X):** massive milestones (more than 50 features + bug fixes) or major rewrites / breaking changes.
+- **MINOR (Y):** feature updates (~<10 features + bug fixes). Resets Z to 0 and drops any letter suffix.
+- **PATCH (Z):** standard bug fixes or minor changes. Drops any letter suffix and increments sequentially (never skip tens: 9 -> 10 -> 11).
+- **HOTFIX (`a`-`z`):** quick follow-up fixes/tweaks on that exact version. Appends/increments a lowercase letter (`v1.2.10` -> `v1.2.10a` -> `v1.2.10b`). After `z`, the next hotfix rolls to the next patch (`v1.2.11`).
+
+The `vc` verb automates this: it detects the latest version from `CHANGELOG.md` or commit history, bumps according to the rules above, writes a strictly lowercase conventional commit body with `vX.Y.Z[letter]` and only populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`), then prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` in a follow-up commit. Trigger a hotfix bump with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+
+Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10a`, `2.0.0`.
+
+For development builds, use a consistent development versioning convention when appropriate. Do not increment application versions arbitrarily for every commit. Follow the existing release strategy. `rel <tag>` publishes a release.
+
+### 3.5 Git safety
+
+Before committing:
+
+1. Inspect Git status (`st`).
+2. Review the diff (`df`).
+3. Identify changes belonging to the task.
+4. Exclude unrelated user modifications.
+5. Check for secrets (`sc`; the script also scans automatically).
+6. Stage only intended files.
+7. Create a descriptive commit.
+8. Verify success (`lo 1`, `st`).
+
+Never:
+
+- Use `git reset --hard` without explicit approval.
+- Use `git clean` destructively without explicit approval.
+- Force-push without explicit approval.
+- Rewrite shared history without explicit approval.
+- Commit unrelated user changes.
+- Amend an existing commit without authorization when it could affect user work.
+- Claim a commit exists without verifying success.
+
+### 3.6 GitHub and remote operations
+
+A local commit and a remote push are different operations (`cm` is local, `c` pushes).
+
+- Create local commits for completed changes.
+- Push when authorized or covered by an explicit standing instruction. Such an instruction exists: the user always works through gh-tool.ps1 (Part 1), and its commit step also pushes the branch. Treat a non-force commit and push through that tool as authorized. Everything in Part 3.5 that needs approval still needs it.
+- Do not expose private repository information.
+- Do not change repository visibility without permission.
+- Do not overwrite remote work.
+- Verify successful pushes before reporting completion.
+
+If the project is not a Git repository, do not initialize Git automatically unless requested or established as a project requirement (`in` creates the repo and the GitHub remote, so it is covered by this rule). Explain that Git is not configured when relevant.

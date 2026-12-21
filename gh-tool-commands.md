@@ -1,0 +1,224 @@
+# gh-tool commands
+
+Short verbs for `gh-tool.ps1`. Type the verb, then plain words (no quotes needed).
+
+```
+.\gh-tool.ps1 sh fix login bug
+g sh fix login bug          <- same thing, after you install the g launcher
+```
+
+Install the `g` launcher once: `.\gh-tool.ps1 ins` (the tool also offers it the first time you run it).
+Open a new PowerShell window afterwards. Use `g h` any time to see the cheat sheet.
+
+Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request of the current branch.
+
+---
+
+## Everyday (start here)
+
+| Command | What it does |
+|---|---|
+| `c fix typo` | Stage everything, commit, push the current branch. |
+| `sh add search box` | Everything at once: new branch (if you are on main), commit, push, open a pull request, turn on auto-merge. |
+| `st` | Status: branch, changes, ahead/behind, open pull requests. |
+| `lo 5` | Last 5 commits. |
+| `df` | What changed (add `--staged` or `--stat`). |
+| `mg` | Merge the pull request, delete its branch, go back to main and update it. |
+| `un` | Undo the last commit, keep your changes staged. |
+
+---
+
+## Ship and commit
+
+| Command | What it does |
+|---|---|
+| `sh [message]` | Stage all, commit, push, open a PR, arm auto-merge. Branches off main for you. |
+| `c [message]` | Stage all, commit, push the current branch. |
+| `cm [message]` | Stage all and commit locally. No push. |
+| `am [message]` | Fold all changes into the last commit and force-push safely (with lease). |
+| `pr [title]` | Push the current branch and open a pull request. |
+| `tg <tag>` | Create and push an annotated tag. |
+| `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
+| `vc <subject> [section: item; ...]` | Versioned commit: auto `vX.Y.Z[letter]`, lowercase template body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
+
+The commit type (feat, fix, docs...) is guessed from your words and the changed files:
+`sh fix login bug` becomes `fix: login bug`.
+
+## Look around (read-only)
+
+| Command | What it does |
+|---|---|
+| `st` | Branch, working tree, ahead/behind, open PRs. |
+| `lo [count] [text]` | Recent commits. A number sets the count, words filter the messages. |
+| `df [paths] [--staged] [--stat]` | Working-tree diff. Also `--between main`. |
+| `sy` | Fetch everything and fast-forward the current branch. |
+| `cf [abort]` | Show merge/rebase state and conflicted files. `abort` backs out. |
+
+## Branches
+
+| Command | What it does |
+|---|---|
+| `br <name>` | Switch to a branch, creating it if missing. Several words join with `-` (`br add login page` = `add-login-page`). |
+| `br -` | Go back to the previous branch. |
+| `ck <ref>` | Check out a branch, tag, or commit. Never creates one. |
+| `bl` | List local branches with last commit and upstream state. |
+| `bd <name>` | Delete a branch locally and on the remote. Asks first. |
+| `cl` | Delete local branches that are merged or whose remote is gone. |
+
+## History and undo
+
+| Command | What it does |
+|---|---|
+| `un [count]` | Undo the last commit(s), keeping changes staged. Warns if already pushed. |
+| `rv <commit>` | Revert a commit and push the revert. |
+| `ss [message]` | Stash everything, including untracked files. |
+| `sp` | Pop the latest stash. |
+| `sl` | List stashes. |
+| `pl` | Pull with rebase and autostash. |
+| `rb [base]` | Fetch and rebase onto the default (or given) branch. |
+| `us <paths>` | Unstage paths, keep the edits. |
+| `rs <paths>` | Throw away changes to paths. Asks first. |
+
+## Pull requests
+
+| Command | What it does |
+|---|---|
+| `pv [number]` | Pull request status with checks. |
+| `wt [number]` | Wait for the pull request checks to finish. |
+| `ub [number]` | Merge the base branch into the pull request branch. |
+| `bs <base> <number>` | Re-target a pull request onto another base branch. |
+| `mg [number] [--squash\|--rebase]` | Merge it, delete its branch (unless `--keep`), return to main. |
+| `co [number] <text>` | Comment on a pull request or issue. |
+| `cx [number]` | Close a pull request or issue. |
+| `ro [number]` | Reopen a pull request or issue. |
+| `lb [number] <labels>` | Add labels (comma or space separated). |
+| `rr [number] <users>` | Request reviewers. |
+
+## Issues and CI
+
+| Command | What it does |
+|---|---|
+| `is <title>` | Create an issue (`--issue-body` for details). |
+| `il` | List open issues. |
+| `wf` | Recent workflow runs for this branch. |
+| `rn` | Re-run the failed jobs of the latest run on this branch. |
+
+## Repositories
+
+| Command | What it does |
+|---|---|
+| `in [name] [template]` | Create a repo: `git init`, GitHub repo, origin, first commit, push. Private by default, `--public` for public. |
+| `cn <owner/repo> [folder]` | Clone using the selected account. |
+| `fk [owner/repo]` | Fork a repository (defaults to this one). |
+| `rp [count]` | List your repositories, most recently updated first. |
+| `rd <owner/repo>` | Delete a GitHub repository. You must type its name to confirm. |
+| `vs <public\|private>` | Change this repository's visibility. |
+| `gi <files> [--public]` | Share files as a gist (secret unless `--public`). |
+| `pg` | Turn on GitHub Pages for the default branch and print the URL. |
+
+## Files and safety
+
+| Command | What it does |
+|---|---|
+| `ig <templates>` | Add `.gitignore` rules. Templates: `base web node python dotnet java windows vscode`. |
+| `lc [mit\|unlicense]` | Write a LICENSE file. |
+| `sc` | Scan staged (or changed) files for tokens and keys. |
+
+## Accounts
+
+| Command | What it does |
+|---|---|
+| `ac` | List accounts (never shows a token). |
+| `au <id\|none>` | Use this account from now on. |
+| `at <id>` | Paste and store a token (input hidden). |
+| `av` | Check every token: owner, scopes, expiry. |
+| `aa <id>` | Add an account. |
+| `ar <id>` | Remove an account and its token. |
+| `an <old> <new>` | Rename an account, keeping its token. |
+| `ap [id\|none]` | Pin an account to this repository. No id shows the pin. |
+| `ae` | Encrypt stored tokens with Windows DPAPI. |
+
+Which account is used, in order: `--account` for this run, the account pinned to the repo (`ap`), the active account (`au`), then a `GITHUB_TOKEN` from `.env` or the environment.
+
+## Tool
+
+| Command | What it does |
+|---|---|
+| `cfg [key] [value]` | Show or change settings: `mergeMethod` (merge, squash, rebase), `protectedBranches`. |
+| `ver` | Tool version, file locations, PowerShell and Git versions. |
+| `ins [remove\|show]` | Install, remove, or show the `g` launcher and tab completion. |
+| `h [verb]` | Cheat sheet, or details for one verb. |
+
+`help`, `--help` and `-h` also open the cheat sheet. Running the tool with no arguments shows it and opens a small `g` prompt.
+
+---
+
+## Extra flags (work with any command)
+
+| Flag | What it does |
+|---|---|
+| `--dry-run` | Show everything it would do, change nothing. Use it when unsure. |
+| `--yes` | Skip confirmation on destructive actions. |
+| `--account <id>` | Use that account for this run only. |
+| `--branch <name>` | Target branch. |
+| `--draft` | Open the pull request as a draft (no auto-merge). |
+| `--no-push` | Commit but do not push. |
+| `--keep` | With `mg`, keep the branch. |
+| `--squash`, `--rebase`, `--merge` | Merge method. |
+| `--public` | With `in` or `gi`, make it public. |
+| `--allow-secrets` | Commit even if the secret scan complains (only for fake values). |
+| `--auto-branch`, `--auto-type`, `--auto-message` | Let the tool pick the branch name, commit type, or message. |
+
+## Safety built in
+
+- **Secret scan:** every commit is checked for tokens and keys, and blocked if one looks real.
+- **Asks before destroying:** `rs`, `bd`, `rd`, and force-pushing main/master/develop/dev need `--yes` or a typed confirmation.
+- **No token needed** for commands that stay on your computer (`lo`, `df`, `bl`, `sc`, `br`, `cm`, `un`, `ss`, `us`, `rs`, ...).
+- Tokens are encrypted on Windows, never printed, and never written to git config.
+
+## Recipes
+
+| I want to... | Type |
+|---|---|
+| Save my work and push it | `c what I changed` |
+| Ship a feature as a pull request | `sh add dashboard page` |
+| Same, but as a draft | `sh add dashboard page --draft` |
+| Commit without pushing | `cm wip parser` |
+| Merge the pull request when green | `wt` then `mg` |
+| Undo my last commit | `un` |
+| Throw away changes to a file | `rs index.html` |
+| Start a new repo from this folder | `in my-project node` |
+| Act as my other account once | `c fix typo --account drnx64` |
+| Preview without changing anything | add `--dry-run` |
+
+## Old long commands still work
+
+The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kept so old habits and notes keep working. You do not need them.
+
+---
+
+## Added in 2.1.0
+
+| Verb | What it does |
+|---|---|
+| `oo [list]` | Undo the tool's last action (commit, amend, branch delete, restore, rebase, pull, merge, revert, cleanup, stack). Asks first. Cannot undo a push. `oo list` shows the history. |
+| `bp [major\|minor\|patch]` | Release: writes CHANGELOG.md from conventional commits, bumps package.json, commits `chore(release): vX`, pushes, tags, publishes the GitHub release. Default branch, clean tree only. |
+| `pk [branches\|stashes]` | Numbered picker: switch branch or apply a stash. Needs a terminal. |
+| `sk [name\|sync]` | Stacked branches: `sk` shows the stack, `sk name` adds a branch on top of the current one, `sk sync` rebases the chain. |
+| `mr <verb>` | Run a read-only verb (st lo bl sy pl sc df sl) in every repo under this folder. |
+| `dr` | Health check: PowerShell, git, modules, accounts, token storage, API, launcher, repo. |
+| `up [url]` | Look for a newer version (setting `updateUrl`, https only). Reports only, never overwrites files. |
+| `cf mine\|theirs [files]` | Resolve conflicts by keeping one side (asks first). `cf abort` backs out. |
+| `sc history [count]` | Scan past commits on every branch for secrets (default 300). |
+
+### New flags
+`--skip-checks` skip pre-commit checks, `--allow-large` commit big files or node_modules, `-e` / `--edit` preview and edit PR title and body before creating.
+
+### Per-repository settings: `.gh-tool.json`
+```json
+{ "mergeMethod": "squash", "protectedBranches": ["main", "release"], "maxFileMegabytes": 10, "preCommit": ["npm test"] }
+```
+Pre-commit commands are approved once per exact list (a cloned repo could ship any command).
+
+### Automatic behavior
+Commit messages are suggested from the diff (type, scope, verb). `mg` refuses a PR with merge conflicts or requested changes. Without the `gh` CLI, auto-merge falls back to the GitHub API.
