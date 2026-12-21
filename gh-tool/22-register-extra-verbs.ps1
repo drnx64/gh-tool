@@ -8,6 +8,7 @@ Register-QuickAction -Name 'stack'  -Handler 'Invoke-QuickStack'          -Scope
 Register-QuickAction -Name 'multi'  -Handler 'Invoke-QuickMultiRepository' -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'doctor' -Handler 'Invoke-QuickDoctor'         -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'update' -Handler 'Invoke-QuickUpdate'         -Scope 'none'
+Register-QuickAction -Name 'skill'  -Handler 'Invoke-QuickSkill'          -Scope 'none'
 
 Register-ShortcutEntry (New-ShortcutEntry 'oo' 'History' 'oo [list]' 'undo the last thing this tool did (commit, undo, delete, restore, rebase...); list shows the history' {
         param($Words)
@@ -33,7 +34,11 @@ Register-ShortcutEntry (New-ShortcutEntry 'dr' 'Tool' 'dr' 'health check: git, P
         param($Words)
         return (New-ActionParameters 'doctor' $Words)
     })
-Register-ShortcutEntry (New-ShortcutEntry 'up' 'Tool' 'up [url]' 'look for a newer version at the cfg updateUrl address' {
+Register-ShortcutEntry (New-ShortcutEntry 'up' 'Tool' 'up [url] [--apply]' 'look for a newer version; --apply downloads it and replaces the tool files' {
         param($Words)
         return (New-ActionParameters 'update' $Words)
+    })
+Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|path] [target]' 'list, install, or locate the agent skill file (SKILL.md)' {
+        param($Words)
+        return (New-ActionParameters 'skill' $Words)
     })

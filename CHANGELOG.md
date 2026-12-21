@@ -2,6 +2,27 @@
 
 ---
 
+## [ v0.0.3d ]
+
+**⬩ whats new**
+
+- add update, skill, and uninstall commands
+- add up --apply to replace tool files while keeping accounts, settings, and undo history
+- add skill list, install, and path for agent skill files
+- add setup.ps1 -update and -uninstall with -removedata
+- check for updates once a day on first use and ask before installing
+
+**⬩ bug fixes**
+
+- fix vc splitting when the title starts with a conventional prefix
+- keep the title short and put details in the body
+
+**⬩ test**
+
+- cover skill, up, up --apply, and vc section splitting
+
+---
+
 ## [ v0.0.2a ]
 
 ---

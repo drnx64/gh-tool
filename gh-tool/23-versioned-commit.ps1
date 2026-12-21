@@ -2,6 +2,8 @@
 # vc: versioned commit template with automatic changelog entry
 # ----------------------------------------------------------------------------
 # Usage:  vc <subject> ["<section>: <item>; <section>: <item>"]
+# Keep the subject short, plain, and straight to the point; it becomes the commit title.
+# Put the details in the sections, which go in the body instead of the title.
 # Sections: breaking, whats new, bug fixes, refactor, perf, ui, deps, why,
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
@@ -93,11 +95,12 @@ function Split-VersionedInput {
     }
 
     $labelPattern = Get-VersionedSectionLabelPattern
-    $match = [regex]::Match($raw, $labelPattern)
-    if ($match.Success) {
+    foreach ($match in [regex]::Matches($raw, $labelPattern)) {
+        # A conventional subject such as "feat: add x" also looks like a label at index 0.
+        # Skip it and split at the next label, so the title stays short and details go in the body.
         $subject = $raw.Substring(0, $match.Index).Trim()
-        $sections = $raw.Substring($match.Index).Trim()
         if ($subject) {
+            $sections = $raw.Substring($match.Index).Trim()
             return [pscustomobject]@{ Subject = $subject; Sections = $sections }
         }
     }
@@ -428,7 +431,7 @@ function Invoke-QuickVersionedCommit {
 }
 
 Register-QuickAction -Name 'versioned' -Handler 'Invoke-QuickVersionedCommit' -Scope 'repo'
-Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned commit: auto vX.Y.Z[letter], lowercase template body, changelog with hash, push (--no-push keeps local)' {
+Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned commit: short plain title, details in body sections, auto vX.Y.Z[letter], changelog with hash, push (--no-push keeps local)' {
         param($Words)
         return (New-ActionParameters 'versioned' $Words)
     })

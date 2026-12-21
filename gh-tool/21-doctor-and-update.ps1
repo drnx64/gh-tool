@@ -167,6 +167,172 @@ function Test-IsAllowedUpdateUrl {
     return [bool]($Url -match '^https://' -or $Url -match '^http://(127\.0\.0\.1|localhost)(:\d+)?/')
 }
 
+function Get-UpdateVersionContent {
+    param([AllowEmptyString()][string]$Url = '')
+    $override = [string]$env:GH_TOOL_UPDATE_FILE
+    if ($override) {
+        if (-not (Test-Path -LiteralPath $override -PathType Leaf)) {
+            throw (New-ToolException -Message "GH_TOOL_UPDATE_FILE points at a missing file: $override" -Hint 'This environment variable is a testing seam; unset it for normal update checks.')
+        }
+        return [System.IO.File]::ReadAllText($override)
+    }
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
+    }
+    catch { throw (New-ToolException -Message "Could not reach $Url" -Hint 'Check your connection and the address.' -Details @($_.Exception.Message)) }
+    return [string]$response.Content
+}
+
+function Get-ToolUpdateArchiveSource {
+    $override = [string]$env:GH_TOOL_UPDATE_ZIP_URL
+    if ($override) {
+        if ($override -match '^https://' -or $override -match '^http://(127\.0\.0\.1|localhost)(:\d+)?/' -or (Test-Path -LiteralPath $override -PathType Leaf)) {
+            return $override
+        }
+        throw (New-ToolException -Message 'GH_TOOL_UPDATE_ZIP_URL must be https://, localhost http://, or an existing file.' -Hint 'This environment variable is a testing seam; unset it for normal updates.')
+    }
+    return $TOOL_REPO_ZIP_URL
+}
+
+function Expand-ToolUpdateArchive {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    $archivePath = Join-Path $Destination 'gh-tool-update.zip'
+    if (Test-Path -LiteralPath $Source -PathType Leaf) {
+        Copy-Item -LiteralPath $Source -Destination $archivePath -Force
+    }
+    else {
+        try {
+            Invoke-WebRequest -Uri $Source -OutFile $archivePath -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
+        }
+        catch {
+            throw (New-ToolException -Message "Could not download the update from $Source" -Hint 'Check the network connection and try again.' -Details @($_.Exception.Message))
+        }
+    }
+
+    $extractRoot = Join-Path $Destination 'extracted'
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+    $candidates = @((Get-Item -LiteralPath $extractRoot)) + @(Get-ChildItem -LiteralPath $extractRoot -Directory)
+    foreach ($candidate in $candidates) {
+        $entryPath = Join-Path $candidate.FullName 'gh-tool.ps1'
+        $moduleDirectory = Join-Path $candidate.FullName 'gh-tool'
+        if ((Test-Path -LiteralPath $entryPath -PathType Leaf) -and (Test-Path -LiteralPath $moduleDirectory -PathType Container)) {
+            return $candidate.FullName
+        }
+    }
+    throw (New-ToolException -Message 'The downloaded archive does not look like a gh-tool release.' -Hint 'It must contain gh-tool.ps1 and the gh-tool folder.')
+}
+
+function Get-ToolVersionFromFolder {
+    param([Parameter(Mandatory)][string]$Folder)
+    $candidates = @(
+        (Join-Path (Join-Path $Folder 'gh-tool') '01-constants.ps1'),
+        (Join-Path $Folder 'gh-tool.ps1')
+    )
+    foreach ($path in $candidates) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $text = [System.IO.File]::ReadAllText($path)
+        if ($text -match $UPDATE_VERSION_PATTERN) { return [version]$Matches['version'] }
+    }
+    return $null
+}
+
+function Copy-ToolUpdateDirectory {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    if (-not (Test-Path -LiteralPath $Destination -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $Destination -Force
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-ToolUpdateDirectory -Source $item.FullName -Destination $target
+        }
+        else {
+            if ($TOOL_DATA_FILE_NAMES -contains $item.Name) { continue }
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
+function Copy-ToolUpdateFiles {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-ToolUpdateDirectory -Source $item.FullName -Destination $target
+        }
+        else {
+            if ($TOOL_DATA_FILE_NAMES -contains $item.Name) { continue }
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
+function Update-ToolFiles {
+    param([Parameter(Mandatory)][version]$LatestVersion)
+    $toolDirectory = Get-ToolDirectory
+    $source = Get-ToolUpdateArchiveSource
+    $dataFiles = @($TOOL_DATA_FILE_NAMES | Where-Object { Test-Path -LiteralPath (Join-Path $toolDirectory $_) -PathType Leaf })
+
+    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-update-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $null = New-Item -ItemType Directory -Path $tempRoot -Force
+    try {
+        $extractedRoot = Expand-ToolUpdateArchive -Source $source -Destination $tempRoot
+        $downloadedVersion = Get-ToolVersionFromFolder -Folder $extractedRoot
+        if ($null -eq $downloadedVersion) {
+            throw (New-ToolException -Message 'The downloaded archive does not declare a gh-tool version.' -Hint 'It must contain gh-tool\01-constants.ps1 or gh-tool.ps1 with $TOOL_VERSION.')
+        }
+        if ($downloadedVersion -lt $LatestVersion) {
+            throw (New-ToolException -Message "The downloaded archive is version $downloadedVersion, older than $LatestVersion." -Hint 'Try again later, or download the release manually.')
+        }
+
+        Copy-ToolUpdateFiles -Source $extractedRoot -Destination $toolDirectory
+
+        $skillPath = Join-Path $toolDirectory $SKILL_FILE_NAME
+        $skillNote = 'no SKILL.md'
+        if (Test-Path -LiteralPath $skillPath -PathType Leaf) {
+            $original = [System.IO.File]::ReadAllText($skillPath)
+            $patched = Update-SkillContentPaths -Content $original -ScriptPath ([string]$script:ToolEntryPath) -RootPath $toolDirectory
+            if ($patched -ne $original) { Write-SkillFile -Path $skillPath -Content $patched }
+            if (-not $patched.Contains([string]$script:ToolEntryPath)) {
+                Write-LogWarning "$SKILL_FILE_NAME does not mention $($script:ToolEntryPath); check its path references."
+            }
+            $refreshed = @(Update-InstalledSkillCopies -SkillPath $skillPath)
+            $skillNote = if ($refreshed.Count -gt 0) { "SKILL.md updated, $($refreshed.Count) agent copy(ies) refreshed" } else { 'SKILL.md updated' }
+        }
+
+        $kept = if ($dataFiles.Count -gt 0) { "kept $($dataFiles -join ', ')" } else { 'no data files present' }
+        return "updated $TOOL_VERSION -> $downloadedVersion; $kept; $skillNote"
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-ToolSelfUpdate {
+    param(
+        [Parameter(Mandatory)]$Context,
+        [Parameter(Mandatory)][version]$LatestVersion,
+        [Parameter(Mandatory)][string]$StepName
+    )
+    $toolDirectory = Get-ToolDirectory
+    $source = Get-ToolUpdateArchiveSource
+    $dataFiles = @($TOOL_DATA_FILE_NAMES | Where-Object { Test-Path -LiteralPath (Join-Path $toolDirectory $_) -PathType Leaf })
+
+    if ($Context.Options.DryRun) {
+        Write-LogDryRun "download $source and replace the tool files in $toolDirectory"
+        $keepNote = if ($dataFiles.Count -gt 0) { $dataFiles -join ', ' } else { 'no data files present' }
+        Write-LogDryRun "keep data files: $keepNote"
+        Complete-Step -Context $Context -Name $StepName -Detail "would update $TOOL_VERSION -> $LatestVersion"
+        return
+    }
+
+    $detail = Update-ToolFiles -LatestVersion $LatestVersion
+    Complete-Step -Context $Context -Name $StepName -Detail $detail
+    Write-LogInfo 'The new version takes effect on the next run.'
+}
+
 function Invoke-QuickUpdate {
     param([Parameter(Mandatory)]$Context)
     $stepName = 'Check for updates'
@@ -174,27 +340,92 @@ function Invoke-QuickUpdate {
 
     $url = [string](@($Context.Options.Values) | Select-Object -First 1)
     if (-not $url) { $url = Get-ToolSetting -Name 'updateUrl' }
-    if (-not $url) {
-        throw (New-ToolException -Message 'No update address is set.' -Hint 'Point it at the raw text of 01-constants.ps1 (or the bundled gh-tool.ps1): cfg updateUrl https://...')
-    }
-    if (-not (Test-IsAllowedUpdateUrl -Url $url)) {
-        throw (New-ToolException -Message 'The update address must start with https://' -Hint 'Local test servers on 127.0.0.1 are also allowed.')
+    $overrideFile = [string]$env:GH_TOOL_UPDATE_FILE
+    if (-not $overrideFile) {
+        if (-not $url) {
+            throw (New-ToolException -Message 'No update address is set.' -Hint 'Point it at the raw text of 01-constants.ps1 (or the bundled gh-tool.ps1): cfg updateUrl https://...')
+        }
+        if (-not (Test-IsAllowedUpdateUrl -Url $url)) {
+            throw (New-ToolException -Message 'The update address must start with https://' -Hint 'Local test servers on 127.0.0.1 are also allowed.')
+        }
     }
 
-    try {
-        $response = Invoke-WebRequest -Uri $url -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
-    }
-    catch { throw (New-ToolException -Message "Could not reach $url" -Hint 'Check your connection and the address.' -Details @($_.Exception.Message)) }
-
-    if ([string]$response.Content -notmatch $UPDATE_VERSION_PATTERN) {
+    $content = Get-UpdateVersionContent -Url $url
+    if ($content -notmatch $UPDATE_VERSION_PATTERN) {
         throw (New-ToolException -Message 'That address does not contain a gh-tool version.' -Hint 'It must point at a file that defines $TOOL_VERSION.')
     }
     $latest = [version]$Matches['version']
     $current = [version]$TOOL_VERSION
     if ($latest -gt $current) {
-        Write-LogWarning "Version $latest is available (you have $current). Download the new files and replace the old ones."
-        Complete-Step -Context $Context -Name $stepName -Detail "update available: $latest"
+        $apply = [bool](Get-OptionalProperty -InputObject $Context.Options -Name 'Apply')
+        if (-not $apply) {
+            Write-LogWarning "Version $latest is available (you have $current)."
+            Write-LogInfo 'Run "up --apply" to download and replace the tool files. Accounts, settings and undo history are kept.'
+            Complete-Step -Context $Context -Name $stepName -Detail "update available: $latest"
+            return
+        }
+        Invoke-ToolSelfUpdate -Context $Context -LatestVersion $latest -StepName $stepName
         return
     }
     Complete-Step -Context $Context -Name $stepName -Detail "up to date ($current)"
+}
+
+function Request-UpdateCheck {
+    param([string]$PlannedAction = '')
+    if ($env:GH_TOOL_NO_UPDATE_CHECK -eq '1') { return }
+    if ($PlannedAction -eq 'update') { return }
+    if (-not (Test-CanPromptUser)) { return }
+
+    $url = Get-ToolSetting -Name 'updateUrl'
+    if (-not $url -or -not (Test-IsAllowedUpdateUrl -Url $url)) { return }
+
+    $state = Read-ToolState
+    $lastCheck = [string]$state.settings['lastUpdateCheck']
+    if ($lastCheck) {
+        try {
+            $last = [datetime]::Parse($lastCheck, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+            # One automatic check per calendar day (local time). Explicit "up" ignores this.
+            if ($last.ToLocalTime().Date -eq (Get-Date).Date) { return }
+        }
+        catch { }
+    }
+    $state.settings['lastUpdateCheck'] = (Get-Date).ToString('o')
+    Save-ToolState -State $state
+
+    try {
+        Initialize-ProcessSettings
+        $content = Get-UpdateVersionContent -Url $url
+    }
+    catch {
+        Write-LogDebug "Update check skipped: $($_.Exception.Message)"
+        return
+    }
+    if ($content -notmatch $UPDATE_VERSION_PATTERN) { return }
+    $latest = [version]$Matches['version']
+    $current = [version]$TOOL_VERSION
+    if ($latest -le $current) { return }
+
+    Write-Host ''
+    Write-LogWarning "A newer version is available: $latest (you have $current)."
+    $doUpdate = $true
+    while ($true) {
+        $answer = Read-Host 'Update now? [Y/n]'
+        $text = ([string]$answer).Trim().ToLowerInvariant()
+        if (-not $text -or $text -match '^(y|yes)$') { $doUpdate = $true; break }
+        if ($text -match '^(n|no)$') { $doUpdate = $false; break }
+        Write-Host '  Please answer y or n (press Enter for yes).' -ForegroundColor Yellow
+    }
+    if (-not $doUpdate) {
+        Write-Host '  Skipped. Run "up --apply" whenever you want the update.' -ForegroundColor DarkGray
+        return
+    }
+    try {
+        $detail = Update-ToolFiles -LatestVersion $latest
+        Write-LogSuccess "gh-tool $detail"
+        Write-LogInfo 'The new version takes effect on the next run.'
+    }
+    catch {
+        Write-LogWarning "Update failed: $($_.Exception.Message)"
+        Write-LogInfo 'You can retry later with: up --apply'
+    }
 }

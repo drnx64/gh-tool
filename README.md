@@ -13,7 +13,7 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 ## What is inside
 
 ```text
-setup.ps1                       interactive installer: downloads, moves, updates SKILL.md, adds accounts
+setup.ps1                       installer: downloads, moves, updates SKILL.md, adds accounts; -Update and -Uninstall
 gh-tool.ps1                     the main script - always run this one
 gh-tool\                        helper modules loaded by gh-tool.ps1 (keep this folder next to it)
 tests\Invoke-GhToolTests.ps1    offline tests (safe, never touches GitHub)
@@ -81,6 +81,26 @@ When run from inside a clone, setup copies that checkout to the location you cho
 The token link uses a classic token with `repo` and `workflow` scopes prefilled. Choose **No expiration** so the tool keeps working. The script asks before moving anything and never prints or uploads your PAT; on Windows, tokens are encrypted with DPAPI by `gh-tool.ps1` itself.
 
 If PowerShell blocks the script, use the `-ExecutionPolicy Bypass` form shown in Option A.
+
+### Updating and uninstalling
+
+Update an existing install in place. The tool files are replaced with the latest copy from GitHub, while `gh-accounts.json`, `gh-tool.state.json`, and `gh-tool.journal.json` are kept and `SKILL.md` is re-patched to the install path:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Update -Yes
+```
+
+You can also update from the tool itself: `.\gh-tool.ps1 up --apply` (add `--dry-run` to preview). Run `up` without `--apply` to only check for a newer version.
+
+On the first use each calendar day, gh-tool also checks the `updateUrl` setting for a newer version (the last check is remembered in `gh-tool.state.json`). If one is available it says so and asks `Update now? [Y/n]` - press Enter or `y` to update, `n` to skip. This automatic check runs at most once per day; running `up` yourself always checks.
+
+Remove the tool files, the `g` launcher block, and installed agent skill copies:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Uninstall
+```
+
+Uninstall keeps your accounts, settings, and undo history by default. Add `-RemoveData` to delete those three files too. Use `-InstallRoot <path>` when the tool is not in the default folder.
 
 ---
 
@@ -365,7 +385,7 @@ Run from inside your project folder. If you installed the `g` launcher, replace 
 
 ### Versioned commits (`vc`) with automatic changelog
 
-`vc` calculates the next version, writes a clean lowercase commit message, commits your changes, adds an entry to `CHANGELOG.md`, commits that too, and pushes both commits.
+`vc` calculates the next version, writes a short, plain commit title, puts the details in the body sections, commits your changes, adds an entry to `CHANGELOG.md`, commits that too, and pushes both commits. Keep the subject short and straight to the point; put the detail in the section arguments so it lands in the body instead of the title.
 
 Simple patch fix:
 
@@ -476,6 +496,10 @@ Version rules used by `vc`:
 .\gh-tool.ps1 sk layer-two               # add a stacked branch on top
 .\gh-tool.ps1 ins show                   # show the g launcher code without installing
 .\gh-tool.ps1 up                         # check for a newer version
+.\gh-tool.ps1 up --apply                 # download and install the newer version (data files kept)
+.\gh-tool.ps1 skill list                 # show agent skill locations and install state
+.\gh-tool.ps1 skill install opencode     # install SKILL.md for an agent (or claude, codex, all)
+.\gh-tool.ps1 skill path                 # print the source SKILL.md path
 ```
 
 Local-only commands (no token needed): `h`, `ver`, `st`, `lo`, `df`, `cm`, `un`, `oo`, `ss`, `sp`, `sl`, `us`, `rs`, `br`, `ck`, `bl`, `sc`, `vc --no-push`, `dr`, and similar read/local verbs.
@@ -502,7 +526,7 @@ Use the gh-tool skill at C:\Users\you\Tools\gh-tool\SKILL.md for all Git and Git
 
 The agent cannot answer interactive prompts like `at` (hidden PAT input). A human should run `at` once. The agent can run non-interactive verbs with `--yes` only where appropriate.
 
-If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives.
+If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives. `.\gh-tool.ps1 skill list` shows where each agent skill is installed, `skill install <target>` copies the patched file, and `up --apply` or `setup.ps1 -Update` re-patches it automatically after an update.
 
 ---
 
@@ -510,7 +534,7 @@ If you move the tool to another folder, update the script path inside `SKILL.md`
 
 Yes. The tool is modular and designed to grow.
 
-- **Add a new shortcut/verb:** create a new numbered module in `gh-tool\`, for example `24-my-feature.ps1`, register a quick action with `Register-QuickAction`, and add a shortcut with `Register-ShortcutEntry`. Then list the module in the module loader in `gh-tool.ps1` (or update the single-file bundle if you use `build-single-file.ps1`).
+- **Add a new shortcut/verb:** create a new numbered module in `gh-tool\`, for example `25-my-feature.ps1`, register a quick action with `Register-QuickAction`, and add a shortcut with `Register-ShortcutEntry`. Then rebuild the bundled script with `.\build-single-file.ps1 -OutputPath .\gh-tool.ps1`.
 - **Add project-specific behavior:** create `.gh-tool.json` at a repository root to set `mergeMethod`, `protectedBranches`, `maxFileMegabytes`, or `preCommit` commands such as `npm test`.
 - **Add new `vc` sections or bump rules:** edit `gh-tool\23-versioned-commit.ps1`.
 - **Add agent instructions:** extend `SKILL.md` with your own rules, or make a new skill that calls this tool.
@@ -519,7 +543,7 @@ Yes. The tool is modular and designed to grow.
 Example shape of a new verb module:
 
 ```powershell
-# gh-tool\24-hello.ps1
+# gh-tool\25-hello.ps1
 function Invoke-QuickHello {
     param([Parameter(Mandatory)]$Context)
     Write-Host "Hello from gh-tool!"

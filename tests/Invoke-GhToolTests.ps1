@@ -36,10 +36,39 @@ function Invoke-Tool {
         $env:GITHUB_TOKEN = 'fake-token-for-offline-tests'
         $env:GH_TOKEN = ''
         $env:GH_TOOL_API_URL = 'http://127.0.0.1:9'
+        $env:GH_TOOL_NO_UPDATE_CHECK = '1'
         $text = & $shellPath -NoProfile -File $ToolPath @Arguments 2>&1 | Out-String
         return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
     }
     finally { Pop-Location }
+}
+
+function Invoke-ToolAt {
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [hashtable]$Environment = @{}
+    )
+    Push-Location $workRepository
+    $saved = @{}
+    try {
+        foreach ($key in $Environment.Keys) {
+            $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+            [Environment]::SetEnvironmentVariable($key, [string]$Environment[$key], 'Process')
+        }
+        $env:GITHUB_TOKEN = 'fake-token-for-offline-tests'
+        $env:GH_TOKEN = ''
+        $env:GH_TOOL_API_URL = 'http://127.0.0.1:9'
+        $env:GH_TOOL_NO_UPDATE_CHECK = '1'
+        $text = & $shellPath -NoProfile -File $ScriptPath @Arguments 2>&1 | Out-String
+        return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
+    }
+    finally {
+        foreach ($key in $Environment.Keys) {
+            [Environment]::SetEnvironmentVariable($key, $saved[$key], 'Process')
+        }
+        Pop-Location
+    }
 }
 
 function Test-Case {
@@ -62,7 +91,9 @@ function Assert-True {
 
 function Assert-Succeeds {
     param($Result)
-    Assert-True ($Result.ExitCode -eq 0) "exit code $($Result.ExitCode): $($Result.Text.Trim().Split("`n")[-3..-1] -join ' | ')"
+    $lines = @($Result.Text.Trim() -split "`r?`n")
+    $tail = ($lines | Select-Object -Last 4) -join ' | '
+    Assert-True ($Result.ExitCode -eq 0) "exit code $($Result.ExitCode): $tail"
 }
 
 New-Item -ItemType Directory -Path $workspace, $workRepository | Out-Null
@@ -226,7 +257,110 @@ try {
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.3\.0\b') 'minor after hotfix sequence wrong'
     }
+    Test-Case 'vc keeps a conventional title short and puts section details in the body' {
+        Set-Content -LiteralPath (Join-Path $workRepository 'concise.txt') -Value 'concise'
+        $r = Invoke-Tool @('vc', 'feat: add search box', 'whats new: quick filter; why: faster lookup', '--no-push')
+        Assert-Succeeds $r
+        $log = (Invoke-Git @('log', '-1', '--format=%B', 'HEAD~1')) -join "`n"
+        $title = ($log -split "`r?`n")[0]
+        Assert-True ($title -eq 'feat: add search box') "title was not concise: $title"
+        Assert-True ($log -match 'whats new:\r?\n- quick filter') 'section detail missing from body'
+        Assert-True ($log -match 'why:\r?\n- faster lookup') 'why detail missing from body'
+    }
     Test-Case 'up refuses a non-https address' { Assert-True ((Invoke-Tool @('up', 'ftp://example.com')).ExitCode -ne 0) 'accepted ftp' }
+    Test-Case 'up reports a newer version without replacing files' {
+        $updateFile = Join-Path $workspace 'up-check-constants.txt'
+        Set-Content -LiteralPath $updateFile -Value "`$TOOL_VERSION = '9.9.9'" -Encoding UTF8
+        $result = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('up') -Environment @{ GH_TOOL_UPDATE_FILE = $updateFile }
+        Assert-Succeeds $result
+        Assert-True ($result.Text -match '9\.9\.9') 'up did not report the newer version'
+        Assert-True ([System.IO.File]::ReadAllText($ToolPath) -match "TOOL_VERSION = '2\.2\.0'") 'up without --apply changed the tool files'
+    }
+    Test-Case 'skill lists, installs, and reports paths in a temporary agent home' {
+        $skillHome = Join-Path $workspace 'skill-home'
+        $skillSource = Join-Path $toolCopyDirectory 'SKILL.md'
+        if (-not (Test-Path -LiteralPath $skillSource -PathType Leaf)) {
+            Set-Content -LiteralPath $skillSource -Value "Location: C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1`nRoot: C:\Users\ADMIN\Projects\.opencode\gh-tool" -Encoding UTF8
+        }
+        $envMap = @{ GH_TOOL_SKILL_HOME = $skillHome }
+        $list = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('skill', 'list') -Environment $envMap
+        Assert-Succeeds $list
+        Assert-True ($list.Text -match 'OpenCode') 'skill list does not mention OpenCode'
+
+        $install = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('skill', 'install', 'opencode') -Environment $envMap
+        Assert-Succeeds $install
+        $installedPath = Join-Path $skillHome '.opencode\skills\gh-tool\SKILL.md'
+        Assert-True (Test-Path -LiteralPath $installedPath -PathType Leaf) 'skill file was not installed'
+        $installedText = [System.IO.File]::ReadAllText($installedPath)
+        Assert-True ($installedText.Contains($ToolPath)) 'installed SKILL.md does not point at this tool'
+        Assert-True (-not $installedText.Contains('C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1')) 'old placeholder path left in SKILL.md'
+
+        $pathResult = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('skill', 'path', 'opencode') -Environment $envMap
+        Assert-Succeeds $pathResult
+        Assert-True ($pathResult.Text.Trim().EndsWith('SKILL.md')) 'skill path output is not a file path'
+    }
+    Test-Case 'up --apply replaces tool files, keeps data files, and re-patches SKILL.md' {
+        $updateToolDir = Join-Path $workspace 'update-tool'
+        New-Item -ItemType Directory -Path $updateToolDir | Out-Null
+        Copy-Item -LiteralPath $ToolPath -Destination $updateToolDir
+        Copy-Item -LiteralPath (Join-Path $toolCopyDirectory 'gh-tool') -Destination $updateToolDir -Recurse
+
+        $sourceRoot = Join-Path $workspace 'update-source'
+        New-Item -ItemType Directory -Path $sourceRoot | Out-Null
+        Copy-Item -LiteralPath $ToolPath -Destination $sourceRoot
+        Copy-Item -LiteralPath (Join-Path $toolCopyDirectory 'gh-tool') -Destination $sourceRoot -Recurse
+
+        $constantsPath = Join-Path (Join-Path $sourceRoot 'gh-tool') '01-constants.ps1'
+        $constants = [System.IO.File]::ReadAllText($constantsPath)
+        $constants = $constants -replace '\$TOOL_VERSION = ''[^'']+''', '$TOOL_VERSION = ''9.9.9'''
+        [System.IO.File]::WriteAllText($constantsPath, $constants)
+        $bundlePath = Join-Path $sourceRoot 'gh-tool.ps1'
+        $bundle = [System.IO.File]::ReadAllText($bundlePath)
+        $bundle = $bundle -replace '\$TOOL_VERSION = ''[^'']+''', '$TOOL_VERSION = ''9.9.9'''
+        [System.IO.File]::WriteAllText($bundlePath, $bundle)
+        Set-Content -LiteralPath (Join-Path $sourceRoot 'SKILL.md') -Value 'Location: C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
+
+        $zipRoot = Join-Path $workspace 'zip-root'
+        $zipTop = Join-Path $zipRoot 'gh-tool-main'
+        New-Item -ItemType Directory -Path $zipTop -Force | Out-Null
+        Copy-Item -Path (Join-Path $sourceRoot '*') -Destination $zipTop -Recurse
+        $zipPath = Join-Path $workspace 'update.zip'
+        Compress-Archive -Path $zipTop -DestinationPath $zipPath -Force
+
+        $updateFile = Join-Path $workspace 'update-constants.txt'
+        Set-Content -LiteralPath $updateFile -Value "`$TOOL_VERSION = '9.9.9'" -Encoding UTF8
+
+        $dataFiles = @('gh-accounts.json', 'gh-tool.state.json', 'gh-tool.journal.json')
+        foreach ($name in $dataFiles) {
+            Set-Content -LiteralPath (Join-Path $updateToolDir $name) -Value '{"keep":true}'
+        }
+        $skillHome = Join-Path $workspace 'update-skill-home'
+        $installedSkill = Join-Path $skillHome '.opencode\skills\gh-tool\SKILL.md'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $installedSkill) -Force | Out-Null
+        Set-Content -LiteralPath $installedSkill -Value 'old skill'
+
+        $envMap = @{
+            GH_TOOL_UPDATE_FILE    = $updateFile
+            GH_TOOL_UPDATE_ZIP_URL = $zipPath
+            GH_TOOL_SKILL_HOME     = $skillHome
+        }
+        $updateToolScript = Join-Path $updateToolDir 'gh-tool.ps1'
+        $dryRun = Invoke-ToolAt -ScriptPath $updateToolScript -Arguments @('up', '--apply', '--dry-run') -Environment $envMap
+        Assert-Succeeds $dryRun
+        Assert-True ([System.IO.File]::ReadAllText($updateToolScript) -match "TOOL_VERSION = '2\.2\.0'") 'dry run changed the tool files'
+
+        $apply = Invoke-ToolAt -ScriptPath $updateToolScript -Arguments @('up', '--apply') -Environment $envMap
+        Assert-Succeeds $apply
+        Assert-True ([System.IO.File]::ReadAllText($updateToolScript) -match "TOOL_VERSION = '9\.9\.9'") 'tool files were not updated'
+        foreach ($name in $dataFiles) {
+            $dataPath = Join-Path $updateToolDir $name
+            Assert-True ((Test-Path -LiteralPath $dataPath -PathType Leaf) -and ([System.IO.File]::ReadAllText($dataPath) -match 'keep')) "data file $name was lost"
+        }
+        $patchedSkill = [System.IO.File]::ReadAllText((Join-Path $updateToolDir 'SKILL.md'))
+        Assert-True ($patchedSkill.Contains($updateToolScript)) 'SKILL.md was not re-patched'
+        $refreshedSkill = [System.IO.File]::ReadAllText($installedSkill)
+        Assert-True ($refreshedSkill.Contains($updateToolScript)) 'installed skill copy was not refreshed'
+    }
     Test-Case 'multi-repo runs a read-only verb' {
         Push-Location $workspace
         try {

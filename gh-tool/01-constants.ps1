@@ -2,7 +2,9 @@
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.1.0'
+$TOOL_VERSION = '2.2.0'
+$TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
+$TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
 # Testing seam: GH_TOOL_API_URL may point at https://... or at a local http://127.0.0.1 mock.
 if ($env:GH_TOOL_API_URL -match '^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?(/|$))') {
@@ -20,7 +22,16 @@ $ENV_FILE_NAME = '.env'
 $TOOL_IGNORE_FILE_NAME = '.gh-toolignore'
 $ACCOUNTS_FILE_NAME = 'gh-accounts.json'
 $STATE_FILE_NAME = 'gh-tool.state.json'
+$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
 $TOKEN_ENCRYPTED_PREFIX = 'dpapi:'
+$SKILL_FILE_NAME = 'SKILL.md'
+$SKILL_PLACEHOLDER_SCRIPT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
+$SKILL_PLACEHOLDER_ROOT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool'
+$SKILL_TARGETS = @(
+    @{ Name = 'OpenCode';    Id = 'opencode'; Parts = @('.opencode', 'skills', 'gh-tool', 'SKILL.md') }
+    @{ Name = 'Claude Code'; Id = 'claude';   Parts = @('.claude', 'skills', 'gh-tool', 'SKILL.md') }
+    @{ Name = 'Codex';       Id = 'codex';    Parts = @('.codex', 'skills', 'gh-tool', 'SKILL.md') }
+)
 $DEFAULT_BRANCH_CACHE_DAYS = 7
 $PROFILE_BLOCK_START = '# >>> gh-tool launcher (managed by gh-tool.ps1 ins) >>>'
 $PROFILE_BLOCK_END = '# <<< gh-tool launcher <<<'
@@ -28,7 +39,7 @@ $TOOL_SETTING_DEFAULTS = [ordered]@{
     mergeMethod       = 'merge'
     protectedBranches = 'main,master,develop,dev'
     maxFileMegabytes  = '5'
-    updateUrl         = ''
+    updateUrl         = 'https://raw.githubusercontent.com/drnx64/gh-tool/main/gh-tool/01-constants.ps1'
 }
 $ACCOUNT_ID_PATTERN = '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$'
 $ACCOUNT_CLEAR_VALUES = @('none', 'clear', 'off', '')
@@ -128,6 +139,7 @@ $GNU_OPTION_TABLE = @{
     '--merge'       = @{ Parameter = 'MergeMethod'; ValueKind = 'None'; Value = 'merge' }
     '--action'      = @{ Parameter = 'Action';     ValueKind = 'Single' }
     '--values'      = @{ Parameter = 'Values';     ValueKind = 'List' }
+    '--apply'       = @{ Parameter = 'Apply';      ValueKind = 'None' }
     '--dry-run'     = @{ Parameter = 'DryRun';     ValueKind = 'None' }
     '--verbose-log' = @{ Parameter = 'VerboseLog'; ValueKind = 'None' }
 }

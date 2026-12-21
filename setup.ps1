@@ -28,6 +28,18 @@ Do not offer to install the g launcher.
 
 .PARAMETER SkipHealthCheck
 Do not run the dr health check at the end.
+
+.PARAMETER Update
+Replace the tool files in an existing install with the latest copy from GitHub.
+Accounts, settings and undo history are kept, and SKILL.md is re-patched.
+
+.PARAMETER Uninstall
+Remove the tool files, the g launcher block, and installed agent skill copies.
+Accounts, settings and undo history are kept unless -RemoveData is also given.
+
+.PARAMETER RemoveData
+With -Uninstall, also delete gh-accounts.json, gh-tool.state.json and
+gh-tool.journal.json.
 #>
 [CmdletBinding()]
 param(
@@ -36,7 +48,10 @@ param(
     [switch]$SkipAccounts,
     [switch]$SkipSkill,
     [switch]$SkipLauncherPrompt,
-    [switch]$SkipHealthCheck
+    [switch]$SkipHealthCheck,
+    [switch]$Update,
+    [switch]$Uninstall,
+    [switch]$RemoveData
 )
 
 Set-StrictMode -Version 2.0
@@ -51,6 +66,9 @@ $RepoUrl = 'https://github.com/drnx64/gh-tool.git'
 $RepoZipUrl = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $OldSkillScriptPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
 $OldSkillRootPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool'
+$DataFileNames = @('gh-accounts.json', 'gh-tool.state.json', 'gh-tool.journal.json')
+$ProfileBlockStart = '# >>> gh-tool launcher (managed by gh-tool.ps1 ins) >>>'
+$ProfileBlockEnd = '# <<< gh-tool launcher <<<'
 $tempRoot = ''
 $destination = ''
 $installedSkillPaths = @()
@@ -194,6 +212,24 @@ function Get-UserHomePath {
     return [string]$homePath
 }
 
+function Copy-ToolFilesRecursive {
+    param([string]$Source, [string]$Destination)
+    if (-not (Test-Path -LiteralPath $Destination -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $Destination -Force
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-ToolFilesRecursive -Source $item.FullName -Destination $target
+        }
+        else {
+            if ($DataFileNames -contains $item.Name) { continue }
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
 function Copy-InstallFolder {
     param([string]$Source, [string]$Destination)
     $parent = Split-Path -Parent $Destination
@@ -201,10 +237,7 @@ function Copy-InstallFolder {
         $null = New-Item -ItemType Directory -Path $parent -Force
     }
     $null = New-Item -ItemType Directory -Path $Destination -Force
-    $items = Get-ChildItem -LiteralPath $Source -Force | Where-Object { $_.Name -ne '.git' }
-    foreach ($item in $items) {
-        Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse -Force
-    }
+    Copy-ToolFilesRecursive -Source $Source -Destination $Destination
 }
 
 function Move-InstallFolder {
@@ -285,10 +318,305 @@ function Invoke-ToolCommand {
 }
 
 # ---------------------------------------------------------------------------
+# Update and uninstall helpers
+# ---------------------------------------------------------------------------
+function Get-RepoFolderFromGitHub {
+    param([string]$TempRoot)
+    $override = [string]$env:GH_TOOL_SETUP_SOURCE_DIR
+    if ($override -and (Test-Path -LiteralPath $override -PathType Container)) {
+        return $override
+    }
+
+    $cloneDir = Join-Path $TempRoot 'gh-tool'
+    $downloaded = $false
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        Write-Step ("Downloading the repo ({0})..." -f $RepoUrl)
+        try {
+            & git clone --depth 1 --quiet $RepoUrl $cloneDir 2>$null
+            if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
+                $downloaded = $true
+            }
+            else {
+                Write-Warn 'git clone did not finish; trying the zip download instead.'
+            }
+        }
+        catch {
+            Write-Warn 'git clone failed; trying the zip download instead.'
+        }
+    }
+
+    if (-not $downloaded) {
+        $zipPath = Join-Path $TempRoot 'gh-tool.zip'
+        Write-Step ("Downloading the repo ({0})..." -f $RepoZipUrl)
+        Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zipPath -UseBasicParsing
+        Write-Step 'Extracting the zip file...'
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $TempRoot -Force
+        $extracted = Get-ChildItem -LiteralPath $TempRoot -Directory | Where-Object {
+            Test-Path -LiteralPath (Join-Path $_.FullName 'gh-tool.ps1') -PathType Leaf
+        } | Select-Object -First 1
+        if ($null -eq $extracted) {
+            throw 'The downloaded zip did not contain gh-tool.ps1.'
+        }
+        if ($extracted.FullName -ne $cloneDir) {
+            Write-Step 'Renaming folder...'
+            if (Test-Path -LiteralPath $cloneDir) { Remove-Item -LiteralPath $cloneDir -Recurse -Force }
+            Rename-Item -LiteralPath $extracted.FullName -NewName 'gh-tool'
+        }
+        Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+    }
+
+    if (-not (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
+        throw 'The downloaded repo does not contain gh-tool.ps1.'
+    }
+    return $cloneDir
+}
+
+function Get-SkillTargets {
+    $userHome = Get-UserHomePath
+    $override = [string]$env:GH_TOOL_SKILL_HOME
+    if ($override) { $userHome = $override }
+    $definitions = @(
+        @{ Name = 'OpenCode'; Parts = @('.opencode', 'skills', 'gh-tool', 'SKILL.md') },
+        @{ Name = 'Claude Code'; Parts = @('.claude', 'skills', 'gh-tool', 'SKILL.md') },
+        @{ Name = 'Codex'; Parts = @('.codex', 'skills', 'gh-tool', 'SKILL.md') }
+    )
+    $targets = @()
+    foreach ($definition in $definitions) {
+        $path = $userHome
+        foreach ($part in $definition.Parts) { $path = Join-Path $path $part }
+        $targets += [pscustomobject]@{ Name = $definition.Name; Path = $path }
+    }
+    return $targets
+}
+
+function Update-SkillReferences {
+    param([string]$ToolDir)
+    $skillFile = Join-Path $ToolDir 'SKILL.md'
+    if (-not (Test-Path -LiteralPath $skillFile -PathType Leaf)) {
+        Write-Warn 'SKILL.md was not found in the install folder.'
+        return
+    }
+    $newRootPath = $ToolDir
+    $newScriptPath = Join-Path $ToolDir 'gh-tool.ps1'
+    $skillContent = [System.IO.File]::ReadAllText($skillFile)
+    $updatedContent = $skillContent.Replace($OldSkillScriptPath, $newScriptPath).Replace($OldSkillRootPath, $newRootPath)
+    $escapedOldScript = $OldSkillScriptPath.Replace('\', '\\')
+    $escapedOldRoot = $OldSkillRootPath.Replace('\', '\\')
+    $updatedContent = $updatedContent.Replace($escapedOldScript, $newScriptPath.Replace('\', '\\')).Replace($escapedOldRoot, $newRootPath.Replace('\', '\\'))
+    if ($updatedContent -ne $skillContent) {
+        Write-Step 'Updating SKILL.md path references...'
+        [System.IO.File]::WriteAllText($skillFile, $updatedContent, [System.Text.UTF8Encoding]::new($false))
+        Write-Ok ("SKILL.md now points to {0}" -f $newScriptPath)
+    }
+    elseif ($skillContent.Contains($newScriptPath)) {
+        Write-Ok 'SKILL.md already points to this install.'
+    }
+    else {
+        Write-Warn ("Could not find the old path in SKILL.md; update it manually to {0}" -f $newScriptPath)
+    }
+
+    $patchedContent = if ($updatedContent -ne $skillContent) { $updatedContent } else { $skillContent }
+    foreach ($target in @(Get-SkillTargets)) {
+        if (-not (Test-Path -LiteralPath $target.Path -PathType Leaf)) { continue }
+        $existing = [System.IO.File]::ReadAllText($target.Path)
+        if ($existing -ne $patchedContent) {
+            [System.IO.File]::WriteAllText($target.Path, $patchedContent, [System.Text.UTF8Encoding]::new($false))
+            Write-Ok ("Refreshed {0} skill: {1}" -f $target.Name, $target.Path)
+        }
+    }
+}
+
+function Remove-LauncherFromProfiles {
+    $profiles = @()
+    $override = [string]$env:GH_TOOL_PROFILE_FILES
+    if ($override) {
+        $profiles = @($override -split ';' | Where-Object { $_ })
+    }
+    else {
+        if ($PROFILE) {
+            try { $profiles += [string]$PROFILE.CurrentUserAllHosts } catch { }
+        }
+        $documents = [Environment]::GetFolderPath('MyDocuments')
+        if (-not $documents) { $documents = Join-Path (Get-UserHomePath) 'Documents' }
+        $profiles += (Join-Path (Join-Path $documents 'WindowsPowerShell') 'profile.ps1')
+        $profiles += (Join-Path (Join-Path $documents 'PowerShell') 'profile.ps1')
+    }
+
+    $removed = @()
+    $seen = @{}
+    $pattern = '(?s)\r?\n?' + [regex]::Escape($ProfileBlockStart) + '.*?' + [regex]::Escape($ProfileBlockEnd) + '\r?\n?'
+    foreach ($path in $profiles) {
+        if (-not $path) { continue }
+        $fullPath = [System.IO.Path]::GetFullPath($path)
+        if ($seen.ContainsKey($fullPath)) { continue }
+        $seen[$fullPath] = $true
+        if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { continue }
+        $text = [System.IO.File]::ReadAllText($fullPath)
+        if (-not $text.Contains($ProfileBlockStart)) { continue }
+        $cleaned = ([regex]::Replace($text, $pattern, "`n")).TrimEnd()
+        [System.IO.File]::WriteAllText($fullPath, $cleaned + "`n", [System.Text.UTF8Encoding]::new($true))
+        $removed += $fullPath
+    }
+    return $removed
+}
+
+function Remove-InstalledSkillCopies {
+    $removed = @()
+    foreach ($target in @(Get-SkillTargets)) {
+        $path = $target.Path
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        Remove-Item -LiteralPath $path -Force
+        $skillDir = Split-Path -Parent $path
+        if ((Test-Path -LiteralPath $skillDir -PathType Container) -and -not (Get-ChildItem -LiteralPath $skillDir -Force)) {
+            Remove-Item -LiteralPath $skillDir -Force
+        }
+        $removed += $path
+    }
+    return $removed
+}
+
+function Resolve-ManagedToolFolder {
+    param([string]$Root, [string]$ScriptDir)
+    if ($Root) {
+        $rawRoot = $Root.Trim()
+        if (-not [System.IO.Path]::IsPathRooted($rawRoot)) {
+            $rawRoot = Join-Path (Get-Location).Path $rawRoot
+        }
+        if ((Split-Path -Leaf $rawRoot) -ne 'gh-tool') {
+            return [System.IO.Path]::GetFullPath((Join-Path $rawRoot 'gh-tool'))
+        }
+        return [System.IO.Path]::GetFullPath($rawRoot)
+    }
+    if ($ScriptDir -and
+        (Test-Path -LiteralPath (Join-Path $ScriptDir 'gh-tool.ps1') -PathType Leaf) -and
+        -not (Test-Path -LiteralPath (Join-Path $ScriptDir '.git') -PathType Container)) {
+        return [System.IO.Path]::GetFullPath($ScriptDir)
+    }
+    return [System.IO.Path]::GetFullPath((Join-Path (Get-UserHomePath) 'gh-tool'))
+}
+
+function Invoke-SetupUpdate {
+    param([string]$InstallRoot, [string]$ScriptDir, [bool]$Yes, [bool]$SkipHealthCheck, [ref]$TempRoot)
+    Write-Phase 1 'Update gh-tool'
+    $target = Resolve-ManagedToolFolder -Root $InstallRoot -ScriptDir $ScriptDir
+    Write-Info ("Install folder: {0}" -f $target)
+    if (-not (Test-Path -LiteralPath (Join-Path $target 'gh-tool.ps1') -PathType Leaf)) {
+        throw ("gh-tool is not installed at {0}. Run setup without -Update first." -f $target)
+    }
+    if (-not $Yes) {
+        if (-not (Read-YesNo -Prompt 'Replace the tool files in this folder? Accounts, settings and undo history are kept.' -DefaultYes $true)) {
+            Cancel-Setup
+        }
+    }
+
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $TempRoot.Value = $temp
+    $null = New-Item -ItemType Directory -Path $temp -Force
+    $source = Get-RepoFolderFromGitHub -TempRoot $temp
+    Write-Step ("Copying the downloaded files to {0}..." -f $target)
+    Copy-ToolFilesRecursive -Source $source -Destination $target
+    Update-SkillReferences -ToolDir $target
+    Write-Ok 'gh-tool updated. The new version takes effect on the next run.'
+
+    if (-not $SkipHealthCheck) {
+        Write-Step 'Running the health check (dr)...'
+        $toolPath = Join-Path $target 'gh-tool.ps1'
+        $previousLocation = Get-Location
+        try {
+            Set-Location -LiteralPath $target
+            $code = Invoke-ToolCommand -ToolPath $toolPath -ToolArgs @('dr')
+        }
+        finally {
+            Set-Location -LiteralPath $previousLocation
+        }
+        if ($code -eq 0) { Write-Ok 'Health check passed.' }
+        else { Write-Warn ("Health check reported issues. Rerun it with: & '{0}' dr" -f $toolPath) }
+    }
+
+    Write-Host ''
+    Write-Host 'Update complete.' -ForegroundColor Green
+    Write-Host ("  Install folder : {0}" -f $target)
+}
+
+function Invoke-SetupUninstall {
+    param([string]$InstallRoot, [string]$ScriptDir, [bool]$Yes, [bool]$RemoveData)
+    Write-Phase 1 'Uninstall gh-tool'
+    $target = Resolve-ManagedToolFolder -Root $InstallRoot -ScriptDir $ScriptDir
+    Write-Info ("Install folder: {0}" -f $target)
+    if (-not (Test-Path -LiteralPath $target -PathType Container)) {
+        throw ("No gh-tool folder was found at {0}." -f $target)
+    }
+    $hasTool = Test-Path -LiteralPath (Join-Path $target 'gh-tool.ps1') -PathType Leaf
+    $hasData = @($DataFileNames | Where-Object { Test-Path -LiteralPath (Join-Path $target $_) -PathType Leaf }).Count -gt 0
+    if (-not $hasTool -and -not ($RemoveData -and $hasData)) {
+        throw ("gh-tool was not found at {0}." -f $target)
+    }
+    if ($RemoveData) {
+        Write-Info 'Accounts, settings and undo history will also be deleted.'
+    }
+    else {
+        Write-Info 'Accounts, settings and undo history are kept.'
+    }
+    if (-not $Yes) {
+        if (-not (Read-YesNo -Prompt ("Uninstall gh-tool from {0}?" -f $target) -DefaultYes $false)) {
+            Cancel-Setup
+        }
+    }
+
+    $removedProfiles = @(Remove-LauncherFromProfiles)
+    foreach ($profilePath in $removedProfiles) {
+        Write-Ok ("Removed the g launcher from {0}" -f $profilePath)
+    }
+    $removedSkills = @(Remove-InstalledSkillCopies)
+    foreach ($skillPath in $removedSkills) {
+        Write-Ok ("Removed skill file {0}" -f $skillPath)
+    }
+
+    $skipped = @()
+    $previousLocation = Get-Location
+    try {
+        Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())
+        foreach ($item in @(Get-ChildItem -LiteralPath $target -Force)) {
+            if ($item.Name -eq '.git') { $skipped += $item.Name; continue }
+            if (-not $RemoveData -and ($DataFileNames -contains $item.Name)) { $skipped += $item.Name; continue }
+            Remove-Item -LiteralPath $item.FullName -Recurse -Force
+        }
+        if ($skipped.Count -eq 0 -and (Test-Path -LiteralPath $target)) {
+            if (-not (Get-ChildItem -LiteralPath $target -Force)) {
+                Remove-Item -LiteralPath $target -Force
+            }
+        }
+    }
+    finally {
+        Set-Location -LiteralPath $previousLocation
+    }
+
+    Write-Host ''
+    Write-Host 'Uninstall complete.' -ForegroundColor Green
+    Write-Host ("  Removed from   : {0}" -f $target)
+    if ($skipped.Count -gt 0) {
+        Write-Info ("Kept: {0}" -f ($skipped -join ', '))
+        Write-Host ("  Remaining files stay in {0}" -f $target) -ForegroundColor Gray
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Main setup
 # ---------------------------------------------------------------------------
 $exitCode = 0
 try {
+    if ($Update -or $Uninstall) {
+        if ($Update -and $Uninstall) { throw 'Use either -Update or -Uninstall, not both.' }
+        $managedScriptDir = ''
+        if ($scriptPath) { $managedScriptDir = Split-Path -Parent $scriptPath }
+        if ($Update) {
+            Invoke-SetupUpdate -InstallRoot $InstallRoot -ScriptDir $managedScriptDir -Yes ([bool]$Yes) -SkipHealthCheck ([bool]$SkipHealthCheck) -TempRoot ([ref]$tempRoot)
+        }
+        else {
+            Invoke-SetupUninstall -InstallRoot $InstallRoot -ScriptDir $managedScriptDir -Yes ([bool]$Yes) -RemoveData ([bool]$RemoveData)
+        }
+    }
+    else {
     Write-Host ''
     Write-Host 'gh-tool setup' -ForegroundColor Cyan
     Write-Host 'This will install gh-tool and help you configure GitHub accounts.' -ForegroundColor Gray
@@ -423,48 +751,7 @@ try {
     else {
         $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
         $null = New-Item -ItemType Directory -Path $tempRoot -Force
-        $cloneDir = Join-Path $tempRoot 'gh-tool'
-        $downloaded = $false
-
-        if (Get-Command git -ErrorAction SilentlyContinue) {
-            Write-Step ("Downloading the repo ({0})..." -f $RepoUrl)
-            try {
-                & git clone --depth 1 --quiet $RepoUrl $cloneDir 2>$null
-                if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
-                    $downloaded = $true
-                }
-                else {
-                    Write-Warn 'git clone did not finish; trying the zip download instead.'
-                }
-            }
-            catch {
-                Write-Warn 'git clone failed; trying the zip download instead.'
-            }
-        }
-
-        if (-not $downloaded) {
-            $zipPath = Join-Path $tempRoot 'gh-tool.zip'
-            Write-Step ("Downloading the repo ({0})..." -f $RepoZipUrl)
-            Invoke-WebRequest -Uri $RepoZipUrl -OutFile $zipPath -UseBasicParsing
-            Write-Step 'Extracting the zip file...'
-            Expand-Archive -LiteralPath $zipPath -DestinationPath $tempRoot -Force
-            $extracted = Get-ChildItem -LiteralPath $tempRoot -Directory | Where-Object {
-                Test-Path -LiteralPath (Join-Path $_.FullName 'gh-tool.ps1') -PathType Leaf
-            } | Select-Object -First 1
-            if ($null -eq $extracted) {
-                throw 'The downloaded zip did not contain gh-tool.ps1.'
-            }
-            if ($extracted.FullName -ne $cloneDir) {
-                Write-Step 'Renaming folder...'
-                if (Test-Path -LiteralPath $cloneDir) { Remove-Item -LiteralPath $cloneDir -Recurse -Force }
-                Rename-Item -LiteralPath $extracted.FullName -NewName 'gh-tool'
-            }
-            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
-        }
-
-        if (-not (Test-Path -LiteralPath (Join-Path $cloneDir 'gh-tool.ps1') -PathType Leaf)) {
-            throw 'The downloaded repo does not contain gh-tool.ps1.'
-        }
+        $cloneDir = Get-RepoFolderFromGitHub -TempRoot $tempRoot
 
         Write-Step ("Moving folder to {0}..." -f $destination)
         Move-InstallFolder -Source $cloneDir -Destination $destination
@@ -486,21 +773,7 @@ try {
     $skillFile = Join-Path $destination 'SKILL.md'
 
     if (Test-Path -LiteralPath $skillFile -PathType Leaf) {
-        $newRootPath = $destination
-        $newScriptPath = $ghToolPath
-        $skillContent = [System.IO.File]::ReadAllText($skillFile)
-        $updatedContent = $skillContent.Replace($OldSkillScriptPath, $newScriptPath).Replace($OldSkillRootPath, $newRootPath)
-        if ($updatedContent -ne $skillContent) {
-            Write-Step 'Updating SKILL.md path references...'
-            [System.IO.File]::WriteAllText($skillFile, $updatedContent, [System.Text.UTF8Encoding]::new($false))
-            Write-Ok ("SKILL.md now points to {0}" -f $newScriptPath)
-        }
-        elseif ($skillContent.Contains($newScriptPath)) {
-            Write-Ok 'SKILL.md already points to this install.'
-        }
-        else {
-            Write-Warn ("Could not find the old path in SKILL.md; update it manually to {0}" -f $newScriptPath)
-        }
+        Update-SkillReferences -ToolDir $destination
     }
     else {
         Write-Warn 'SKILL.md was not found in the install folder.'
@@ -705,6 +978,7 @@ try {
     }
     Write-Host ("  - Cheat sheet: & '{0}' h" -f $ghToolPath) -ForegroundColor Gray
     Write-Host ("  - Read the docs: {0}" -f (Join-Path $destination 'README.md')) -ForegroundColor Gray
+    }
 }
 catch {
     if ($_.Exception -is [System.OperationCanceledException]) {

@@ -199,6 +199,9 @@
 .PARAMETER AllowLarge
     Commit files above the size limit, or paths such as node_modules.
 
+.PARAMETER Apply
+    With the update verb (up), download the newer version and replace the tool files, keeping accounts, settings and undo history.
+
 .PARAMETER Edit
     Alias: -e. Show the pull request title and body and let you change them before sending.
 
@@ -240,8 +243,11 @@
 .NOTES
     Accounts live in gh-accounts.json next to this script (never inside a repository).
     Classic token scope: repo. Fine-grained: Contents, Pull requests, Issues read/write.
+    The first use each calendar day checks the cfg updateUrl address for a newer version
+    (remembered in gh-tool.state.json) and asks whether to update; Enter means yes.
+    Run "up" any time to check explicitly, bypassing the daily limit.
     Exit codes: 0 success (warnings included), 1 failure.
-    Version: 2.1.0
+    Version: 2.2.0
 #>
 #Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false, DefaultParameterSetName = 'Workflow')]
@@ -489,6 +495,8 @@ param(
 
     [switch]$AllowLarge,
 
+    [switch]$Apply,
+
     [Alias('e')]
     [switch]$Edit,
 
@@ -517,7 +525,9 @@ $script:ToolDirectoryPath = $PSScriptRoot
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.1.0'
+$TOOL_VERSION = '2.2.0'
+$TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
+$TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
 # Testing seam: GH_TOOL_API_URL may point at https://... or at a local http://127.0.0.1 mock.
 if ($env:GH_TOOL_API_URL -match '^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?(/|$))') {
@@ -535,7 +545,16 @@ $ENV_FILE_NAME = '.env'
 $TOOL_IGNORE_FILE_NAME = '.gh-toolignore'
 $ACCOUNTS_FILE_NAME = 'gh-accounts.json'
 $STATE_FILE_NAME = 'gh-tool.state.json'
+$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
 $TOKEN_ENCRYPTED_PREFIX = 'dpapi:'
+$SKILL_FILE_NAME = 'SKILL.md'
+$SKILL_PLACEHOLDER_SCRIPT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
+$SKILL_PLACEHOLDER_ROOT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool'
+$SKILL_TARGETS = @(
+    @{ Name = 'OpenCode';    Id = 'opencode'; Parts = @('.opencode', 'skills', 'gh-tool', 'SKILL.md') }
+    @{ Name = 'Claude Code'; Id = 'claude';   Parts = @('.claude', 'skills', 'gh-tool', 'SKILL.md') }
+    @{ Name = 'Codex';       Id = 'codex';    Parts = @('.codex', 'skills', 'gh-tool', 'SKILL.md') }
+)
 $DEFAULT_BRANCH_CACHE_DAYS = 7
 $PROFILE_BLOCK_START = '# >>> gh-tool launcher (managed by gh-tool.ps1 ins) >>>'
 $PROFILE_BLOCK_END = '# <<< gh-tool launcher <<<'
@@ -543,7 +562,7 @@ $TOOL_SETTING_DEFAULTS = [ordered]@{
     mergeMethod       = 'merge'
     protectedBranches = 'main,master,develop,dev'
     maxFileMegabytes  = '5'
-    updateUrl         = ''
+    updateUrl         = 'https://raw.githubusercontent.com/drnx64/gh-tool/main/gh-tool/01-constants.ps1'
 }
 $ACCOUNT_ID_PATTERN = '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$'
 $ACCOUNT_CLEAR_VALUES = @('none', 'clear', 'off', '')
@@ -643,6 +662,7 @@ $GNU_OPTION_TABLE = @{
     '--merge'       = @{ Parameter = 'MergeMethod'; ValueKind = 'None'; Value = 'merge' }
     '--action'      = @{ Parameter = 'Action';     ValueKind = 'Single' }
     '--values'      = @{ Parameter = 'Values';     ValueKind = 'List' }
+    '--apply'       = @{ Parameter = 'Apply';      ValueKind = 'None' }
     '--dry-run'     = @{ Parameter = 'DryRun';     ValueKind = 'None' }
     '--verbose-log' = @{ Parameter = 'VerboseLog'; ValueKind = 'None' }
 }
@@ -7128,6 +7148,172 @@ function Test-IsAllowedUpdateUrl {
     return [bool]($Url -match '^https://' -or $Url -match '^http://(127\.0\.0\.1|localhost)(:\d+)?/')
 }
 
+function Get-UpdateVersionContent {
+    param([AllowEmptyString()][string]$Url = '')
+    $override = [string]$env:GH_TOOL_UPDATE_FILE
+    if ($override) {
+        if (-not (Test-Path -LiteralPath $override -PathType Leaf)) {
+            throw (New-ToolException -Message "GH_TOOL_UPDATE_FILE points at a missing file: $override" -Hint 'This environment variable is a testing seam; unset it for normal update checks.')
+        }
+        return [System.IO.File]::ReadAllText($override)
+    }
+    try {
+        $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
+    }
+    catch { throw (New-ToolException -Message "Could not reach $Url" -Hint 'Check your connection and the address.' -Details @($_.Exception.Message)) }
+    return [string]$response.Content
+}
+
+function Get-ToolUpdateArchiveSource {
+    $override = [string]$env:GH_TOOL_UPDATE_ZIP_URL
+    if ($override) {
+        if ($override -match '^https://' -or $override -match '^http://(127\.0\.0\.1|localhost)(:\d+)?/' -or (Test-Path -LiteralPath $override -PathType Leaf)) {
+            return $override
+        }
+        throw (New-ToolException -Message 'GH_TOOL_UPDATE_ZIP_URL must be https://, localhost http://, or an existing file.' -Hint 'This environment variable is a testing seam; unset it for normal updates.')
+    }
+    return $TOOL_REPO_ZIP_URL
+}
+
+function Expand-ToolUpdateArchive {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    $archivePath = Join-Path $Destination 'gh-tool-update.zip'
+    if (Test-Path -LiteralPath $Source -PathType Leaf) {
+        Copy-Item -LiteralPath $Source -Destination $archivePath -Force
+    }
+    else {
+        try {
+            Invoke-WebRequest -Uri $Source -OutFile $archivePath -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
+        }
+        catch {
+            throw (New-ToolException -Message "Could not download the update from $Source" -Hint 'Check the network connection and try again.' -Details @($_.Exception.Message))
+        }
+    }
+
+    $extractRoot = Join-Path $Destination 'extracted'
+    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractRoot -Force
+    $candidates = @((Get-Item -LiteralPath $extractRoot)) + @(Get-ChildItem -LiteralPath $extractRoot -Directory)
+    foreach ($candidate in $candidates) {
+        $entryPath = Join-Path $candidate.FullName 'gh-tool.ps1'
+        $moduleDirectory = Join-Path $candidate.FullName 'gh-tool'
+        if ((Test-Path -LiteralPath $entryPath -PathType Leaf) -and (Test-Path -LiteralPath $moduleDirectory -PathType Container)) {
+            return $candidate.FullName
+        }
+    }
+    throw (New-ToolException -Message 'The downloaded archive does not look like a gh-tool release.' -Hint 'It must contain gh-tool.ps1 and the gh-tool folder.')
+}
+
+function Get-ToolVersionFromFolder {
+    param([Parameter(Mandatory)][string]$Folder)
+    $candidates = @(
+        (Join-Path (Join-Path $Folder 'gh-tool') '01-constants.ps1'),
+        (Join-Path $Folder 'gh-tool.ps1')
+    )
+    foreach ($path in $candidates) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $text = [System.IO.File]::ReadAllText($path)
+        if ($text -match $UPDATE_VERSION_PATTERN) { return [version]$Matches['version'] }
+    }
+    return $null
+}
+
+function Copy-ToolUpdateDirectory {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    if (-not (Test-Path -LiteralPath $Destination -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $Destination -Force
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-ToolUpdateDirectory -Source $item.FullName -Destination $target
+        }
+        else {
+            if ($TOOL_DATA_FILE_NAMES -contains $item.Name) { continue }
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
+function Copy-ToolUpdateFiles {
+    param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Destination)
+    foreach ($item in @(Get-ChildItem -LiteralPath $Source -Force)) {
+        if ($item.Name -eq '.git') { continue }
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-ToolUpdateDirectory -Source $item.FullName -Destination $target
+        }
+        else {
+            if ($TOOL_DATA_FILE_NAMES -contains $item.Name) { continue }
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
+function Update-ToolFiles {
+    param([Parameter(Mandatory)][version]$LatestVersion)
+    $toolDirectory = Get-ToolDirectory
+    $source = Get-ToolUpdateArchiveSource
+    $dataFiles = @($TOOL_DATA_FILE_NAMES | Where-Object { Test-Path -LiteralPath (Join-Path $toolDirectory $_) -PathType Leaf })
+
+    $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-update-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $null = New-Item -ItemType Directory -Path $tempRoot -Force
+    try {
+        $extractedRoot = Expand-ToolUpdateArchive -Source $source -Destination $tempRoot
+        $downloadedVersion = Get-ToolVersionFromFolder -Folder $extractedRoot
+        if ($null -eq $downloadedVersion) {
+            throw (New-ToolException -Message 'The downloaded archive does not declare a gh-tool version.' -Hint 'It must contain gh-tool\01-constants.ps1 or gh-tool.ps1 with $TOOL_VERSION.')
+        }
+        if ($downloadedVersion -lt $LatestVersion) {
+            throw (New-ToolException -Message "The downloaded archive is version $downloadedVersion, older than $LatestVersion." -Hint 'Try again later, or download the release manually.')
+        }
+
+        Copy-ToolUpdateFiles -Source $extractedRoot -Destination $toolDirectory
+
+        $skillPath = Join-Path $toolDirectory $SKILL_FILE_NAME
+        $skillNote = 'no SKILL.md'
+        if (Test-Path -LiteralPath $skillPath -PathType Leaf) {
+            $original = [System.IO.File]::ReadAllText($skillPath)
+            $patched = Update-SkillContentPaths -Content $original -ScriptPath ([string]$script:ToolEntryPath) -RootPath $toolDirectory
+            if ($patched -ne $original) { Write-SkillFile -Path $skillPath -Content $patched }
+            if (-not $patched.Contains([string]$script:ToolEntryPath)) {
+                Write-LogWarning "$SKILL_FILE_NAME does not mention $($script:ToolEntryPath); check its path references."
+            }
+            $refreshed = @(Update-InstalledSkillCopies -SkillPath $skillPath)
+            $skillNote = if ($refreshed.Count -gt 0) { "SKILL.md updated, $($refreshed.Count) agent copy(ies) refreshed" } else { 'SKILL.md updated' }
+        }
+
+        $kept = if ($dataFiles.Count -gt 0) { "kept $($dataFiles -join ', ')" } else { 'no data files present' }
+        return "updated $TOOL_VERSION -> $downloadedVersion; $kept; $skillNote"
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempRoot) { Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-ToolSelfUpdate {
+    param(
+        [Parameter(Mandatory)]$Context,
+        [Parameter(Mandatory)][version]$LatestVersion,
+        [Parameter(Mandatory)][string]$StepName
+    )
+    $toolDirectory = Get-ToolDirectory
+    $source = Get-ToolUpdateArchiveSource
+    $dataFiles = @($TOOL_DATA_FILE_NAMES | Where-Object { Test-Path -LiteralPath (Join-Path $toolDirectory $_) -PathType Leaf })
+
+    if ($Context.Options.DryRun) {
+        Write-LogDryRun "download $source and replace the tool files in $toolDirectory"
+        $keepNote = if ($dataFiles.Count -gt 0) { $dataFiles -join ', ' } else { 'no data files present' }
+        Write-LogDryRun "keep data files: $keepNote"
+        Complete-Step -Context $Context -Name $StepName -Detail "would update $TOOL_VERSION -> $LatestVersion"
+        return
+    }
+
+    $detail = Update-ToolFiles -LatestVersion $LatestVersion
+    Complete-Step -Context $Context -Name $StepName -Detail $detail
+    Write-LogInfo 'The new version takes effect on the next run.'
+}
+
 function Invoke-QuickUpdate {
     param([Parameter(Mandatory)]$Context)
     $stepName = 'Check for updates'
@@ -7135,29 +7321,94 @@ function Invoke-QuickUpdate {
 
     $url = [string](@($Context.Options.Values) | Select-Object -First 1)
     if (-not $url) { $url = Get-ToolSetting -Name 'updateUrl' }
-    if (-not $url) {
-        throw (New-ToolException -Message 'No update address is set.' -Hint 'Point it at the raw text of 01-constants.ps1 (or the bundled gh-tool.ps1): cfg updateUrl https://...')
-    }
-    if (-not (Test-IsAllowedUpdateUrl -Url $url)) {
-        throw (New-ToolException -Message 'The update address must start with https://' -Hint 'Local test servers on 127.0.0.1 are also allowed.')
+    $overrideFile = [string]$env:GH_TOOL_UPDATE_FILE
+    if (-not $overrideFile) {
+        if (-not $url) {
+            throw (New-ToolException -Message 'No update address is set.' -Hint 'Point it at the raw text of 01-constants.ps1 (or the bundled gh-tool.ps1): cfg updateUrl https://...')
+        }
+        if (-not (Test-IsAllowedUpdateUrl -Url $url)) {
+            throw (New-ToolException -Message 'The update address must start with https://' -Hint 'Local test servers on 127.0.0.1 are also allowed.')
+        }
     }
 
-    try {
-        $response = Invoke-WebRequest -Uri $url -UseBasicParsing -ErrorAction Stop -TimeoutSec $GITHUB_API_TIMEOUT_SECONDS
-    }
-    catch { throw (New-ToolException -Message "Could not reach $url" -Hint 'Check your connection and the address.' -Details @($_.Exception.Message)) }
-
-    if ([string]$response.Content -notmatch $UPDATE_VERSION_PATTERN) {
+    $content = Get-UpdateVersionContent -Url $url
+    if ($content -notmatch $UPDATE_VERSION_PATTERN) {
         throw (New-ToolException -Message 'That address does not contain a gh-tool version.' -Hint 'It must point at a file that defines $TOOL_VERSION.')
     }
     $latest = [version]$Matches['version']
     $current = [version]$TOOL_VERSION
     if ($latest -gt $current) {
-        Write-LogWarning "Version $latest is available (you have $current). Download the new files and replace the old ones."
-        Complete-Step -Context $Context -Name $stepName -Detail "update available: $latest"
+        $apply = [bool](Get-OptionalProperty -InputObject $Context.Options -Name 'Apply')
+        if (-not $apply) {
+            Write-LogWarning "Version $latest is available (you have $current)."
+            Write-LogInfo 'Run "up --apply" to download and replace the tool files. Accounts, settings and undo history are kept.'
+            Complete-Step -Context $Context -Name $stepName -Detail "update available: $latest"
+            return
+        }
+        Invoke-ToolSelfUpdate -Context $Context -LatestVersion $latest -StepName $stepName
         return
     }
     Complete-Step -Context $Context -Name $stepName -Detail "up to date ($current)"
+}
+
+function Request-UpdateCheck {
+    param([string]$PlannedAction = '')
+    if ($env:GH_TOOL_NO_UPDATE_CHECK -eq '1') { return }
+    if ($PlannedAction -eq 'update') { return }
+    if (-not (Test-CanPromptUser)) { return }
+
+    $url = Get-ToolSetting -Name 'updateUrl'
+    if (-not $url -or -not (Test-IsAllowedUpdateUrl -Url $url)) { return }
+
+    $state = Read-ToolState
+    $lastCheck = [string]$state.settings['lastUpdateCheck']
+    if ($lastCheck) {
+        try {
+            $last = [datetime]::Parse($lastCheck, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+            # One automatic check per calendar day (local time). Explicit "up" ignores this.
+            if ($last.ToLocalTime().Date -eq (Get-Date).Date) { return }
+        }
+        catch { }
+    }
+    $state.settings['lastUpdateCheck'] = (Get-Date).ToString('o')
+    Save-ToolState -State $state
+
+    try {
+        Initialize-ProcessSettings
+        $content = Get-UpdateVersionContent -Url $url
+    }
+    catch {
+        Write-LogDebug "Update check skipped: $($_.Exception.Message)"
+        return
+    }
+    if ($content -notmatch $UPDATE_VERSION_PATTERN) { return }
+    $latest = [version]$Matches['version']
+    $current = [version]$TOOL_VERSION
+    if ($latest -le $current) { return }
+
+    Write-Host ''
+    Write-LogWarning "A newer version is available: $latest (you have $current)."
+    $doUpdate = $true
+    while ($true) {
+        $answer = Read-Host 'Update now? [Y/n]'
+        $text = ([string]$answer).Trim().ToLowerInvariant()
+        if (-not $text -or $text -match '^(y|yes)$') { $doUpdate = $true; break }
+        if ($text -match '^(n|no)$') { $doUpdate = $false; break }
+        Write-Host '  Please answer y or n (press Enter for yes).' -ForegroundColor Yellow
+    }
+    if (-not $doUpdate) {
+        Write-Host '  Skipped. Run "up --apply" whenever you want the update.' -ForegroundColor DarkGray
+        return
+    }
+    try {
+        $detail = Update-ToolFiles -LatestVersion $latest
+        Write-LogSuccess "gh-tool $detail"
+        Write-LogInfo 'The new version takes effect on the next run.'
+    }
+    catch {
+        Write-LogWarning "Update failed: $($_.Exception.Message)"
+        Write-LogInfo 'You can retry later with: up --apply'
+    }
 }
 
 # ---- module: 22-register-extra-verbs.ps1 ----
@@ -7171,6 +7422,7 @@ Register-QuickAction -Name 'stack'  -Handler 'Invoke-QuickStack'          -Scope
 Register-QuickAction -Name 'multi'  -Handler 'Invoke-QuickMultiRepository' -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'doctor' -Handler 'Invoke-QuickDoctor'         -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'update' -Handler 'Invoke-QuickUpdate'         -Scope 'none'
+Register-QuickAction -Name 'skill'  -Handler 'Invoke-QuickSkill'          -Scope 'none'
 
 Register-ShortcutEntry (New-ShortcutEntry 'oo' 'History' 'oo [list]' 'undo the last thing this tool did (commit, undo, delete, restore, rebase...); list shows the history' {
         param($Words)
@@ -7196,17 +7448,22 @@ Register-ShortcutEntry (New-ShortcutEntry 'dr' 'Tool' 'dr' 'health check: git, P
         param($Words)
         return (New-ActionParameters 'doctor' $Words)
     })
-Register-ShortcutEntry (New-ShortcutEntry 'up' 'Tool' 'up [url]' 'look for a newer version at the cfg updateUrl address' {
+Register-ShortcutEntry (New-ShortcutEntry 'up' 'Tool' 'up [url] [--apply]' 'look for a newer version; --apply downloads it and replaces the tool files' {
         param($Words)
         return (New-ActionParameters 'update' $Words)
     })
-
+Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|path] [target]' 'list, install, or locate the agent skill file (SKILL.md)' {
+        param($Words)
+        return (New-ActionParameters 'skill' $Words)
+    })
 
 # ---- module: 23-versioned-commit.ps1 ----
 # ----------------------------------------------------------------------------
 # vc: versioned commit template with automatic changelog entry
 # ----------------------------------------------------------------------------
 # Usage:  vc <subject> ["<section>: <item>; <section>: <item>"]
+# Keep the subject short, plain, and straight to the point; it becomes the commit title.
+# Put the details in the sections, which go in the body instead of the title.
 # Sections: breaking, whats new, bug fixes, refactor, perf, ui, deps, why,
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
@@ -7298,11 +7555,12 @@ function Split-VersionedInput {
     }
 
     $labelPattern = Get-VersionedSectionLabelPattern
-    $match = [regex]::Match($raw, $labelPattern)
-    if ($match.Success) {
+    foreach ($match in [regex]::Matches($raw, $labelPattern)) {
+        # A conventional subject such as "feat: add x" also looks like a label at index 0.
+        # Skip it and split at the next label, so the title stays short and details go in the body.
         $subject = $raw.Substring(0, $match.Index).Trim()
-        $sections = $raw.Substring($match.Index).Trim()
         if ($subject) {
+            $sections = $raw.Substring($match.Index).Trim()
             return [pscustomobject]@{ Subject = $subject; Sections = $sections }
         }
     }
@@ -7633,10 +7891,202 @@ function Invoke-QuickVersionedCommit {
 }
 
 Register-QuickAction -Name 'versioned' -Handler 'Invoke-QuickVersionedCommit' -Scope 'repo'
-Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned commit: auto vX.Y.Z[letter], lowercase template body, changelog with hash, push (--no-push keeps local)' {
+Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned commit: short plain title, details in body sections, auto vX.Y.Z[letter], changelog with hash, push (--no-push keeps local)' {
         param($Words)
         return (New-ActionParameters 'versioned' $Words)
     })
+
+# ---- module: 24-skill.ps1 ----
+# ----------------------------------------------------------------------------
+# skill: list, install, and locate the agent skill file (SKILL.md)
+# ----------------------------------------------------------------------------
+function Get-SkillUserHome {
+    $override = [string]$env:GH_TOOL_SKILL_HOME
+    if ($override) { return $override }
+    $userHome = [Environment]::GetFolderPath('UserProfile')
+    if (-not $userHome) { $userHome = $HOME }
+    return [string]$userHome
+}
+
+function Get-SkillSourcePath {
+    return (Join-Path (Get-ToolDirectory) $SKILL_FILE_NAME)
+}
+
+function Join-SkillTargetPath {
+    param([Parameter(Mandatory)][string]$UserHome, [Parameter(Mandatory)][string[]]$Parts)
+    $path = $UserHome
+    foreach ($part in $Parts) { $path = Join-Path $path $part }
+    return $path
+}
+
+function Get-SkillTargets {
+    $userHome = Get-SkillUserHome
+    $targets = [System.Collections.Generic.List[object]]::new()
+    foreach ($definition in $SKILL_TARGETS) {
+        $path = Join-SkillTargetPath -UserHome $userHome -Parts $definition.Parts
+        $parentDirectory = Join-SkillTargetPath -UserHome $userHome -Parts @($definition.Parts[0])
+        $targets.Add([pscustomobject]@{
+                Name      = $definition.Name
+                Id        = $definition.Id
+                Path      = $path
+                Detected  = (Test-Path -LiteralPath $parentDirectory -PathType Container)
+                Installed = (Test-Path -LiteralPath $path -PathType Leaf)
+            })
+    }
+    return @($targets)
+}
+
+function Find-SkillTarget {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Targets, [Parameter(Mandatory)][string]$Token)
+    $needle = $Token.Trim().ToLowerInvariant()
+    foreach ($target in $Targets) {
+        if ($needle -eq $target.Id.ToLowerInvariant()) { return $target }
+        if ($needle -eq $target.Name.ToLowerInvariant().Replace(' ', '')) { return $target }
+    }
+    $known = @($Targets | ForEach-Object { $_.Id }) -join ', '
+    throw (New-ToolException -Message "Unknown agent skill target '$Token'." -Hint "Known targets: $known, or all.")
+}
+
+function Update-SkillContentPaths {
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Content,
+        [string]$ScriptPath = '',
+        [string]$RootPath = ''
+    )
+    if (-not $ScriptPath) { $ScriptPath = [string]$script:ToolEntryPath }
+    if (-not $RootPath) { $RootPath = Get-ToolDirectory }
+    $escapedPlaceholderScript = $SKILL_PLACEHOLDER_SCRIPT_PATH.Replace('\', '\\')
+    $escapedPlaceholderRoot = $SKILL_PLACEHOLDER_ROOT_PATH.Replace('\', '\\')
+    $updated = $Content.Replace($SKILL_PLACEHOLDER_SCRIPT_PATH, $ScriptPath).Replace($SKILL_PLACEHOLDER_ROOT_PATH, $RootPath)
+    return $updated.Replace($escapedPlaceholderScript, $ScriptPath.Replace('\', '\\')).Replace($escapedPlaceholderRoot, $RootPath.Replace('\', '\\'))
+}
+
+function Write-SkillFile {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Content)
+    $directory = Split-Path -Parent $Path
+    if ($directory -and -not (Test-Path -LiteralPath $directory -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $directory -Force
+    }
+    [System.IO.File]::WriteAllText($Path, $Content, [System.Text.UTF8Encoding]::new($false))
+}
+
+function Update-InstalledSkillCopies {
+    param([Parameter(Mandatory)][string]$SkillPath)
+    $updated = [System.Collections.Generic.List[string]]::new()
+    if (-not (Test-Path -LiteralPath $SkillPath -PathType Leaf)) { return @() }
+    $content = [System.IO.File]::ReadAllText($SkillPath)
+    foreach ($target in @(Get-SkillTargets)) {
+        if (-not $target.Installed) { continue }
+        $existing = [System.IO.File]::ReadAllText($target.Path)
+        if ($existing -ne $content) {
+            [System.IO.File]::WriteAllText($target.Path, $content, [System.Text.UTF8Encoding]::new($false))
+            $updated.Add($target.Path)
+        }
+    }
+    return @($updated)
+}
+
+function Show-SkillList {
+    param([Parameter(Mandatory)]$Context)
+    $sourcePath = Get-SkillSourcePath
+    $sourceState = if (Test-Path -LiteralPath $sourcePath -PathType Leaf) { 'found' } else { 'missing' }
+    Write-Host ''
+    Write-Host '  Agent skill targets' -ForegroundColor Cyan
+    Write-Host ("  Source       {0} ({1})" -f $sourcePath, $sourceState)
+    foreach ($target in @(Get-SkillTargets)) {
+        $state = if ($target.Installed) { 'installed' } else { 'not installed' }
+        $detected = if ($target.Detected) { 'detected' } else { 'no folder yet' }
+        Write-Host ('  {0,-12} {1,-14} {2}  ({3})' -f $target.Name, $state, $target.Path, $detected)
+    }
+    Write-Host ''
+    Write-Host '  Install with: skill install <opencode|claude|codex|all>' -ForegroundColor DarkGray
+    $Context.Report.Quiet = $true
+}
+
+function Show-SkillPath {
+    param([Parameter(Mandatory)]$Context, [AllowEmptyCollection()][string[]]$Targets = @())
+    $Context.Report.Quiet = $true
+    if ($Targets.Count -eq 0) {
+        Write-Host (Get-SkillSourcePath)
+        return
+    }
+    $allTargets = @(Get-SkillTargets)
+    $target = Find-SkillTarget -Targets $allTargets -Token $Targets[0]
+    Write-Host $target.Path
+}
+
+function Install-Skill {
+    param([Parameter(Mandatory)]$Context, [AllowEmptyCollection()][string[]]$Requested = @())
+    $stepName = 'Install agent skill'
+    Enter-Step -Report $Context.Report -Name $stepName
+
+    $sourcePath = Get-SkillSourcePath
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        throw (New-ToolException -Message "$SKILL_FILE_NAME was not found in $(Get-ToolDirectory)." -Hint 'Keep SKILL.md next to gh-tool.ps1.')
+    }
+
+    $allTargets = @(Get-SkillTargets)
+    $selected = [System.Collections.Generic.List[object]]::new()
+    if ($Requested.Count -eq 0) {
+        foreach ($target in $allTargets) {
+            if ($target.Detected -or $target.Installed) { $selected.Add($target) }
+        }
+        if ($selected.Count -eq 0) {
+            $known = @($allTargets | ForEach-Object { $_.Id }) -join ', '
+            throw (New-ToolException -Message 'No agent skill folder was detected on this machine.' -Hint "Name a target to create one: skill install $known")
+        }
+    }
+    else {
+        foreach ($token in $Requested) {
+            if ($token.Trim().ToLowerInvariant() -eq 'all') {
+                foreach ($target in $allTargets) { if (-not $selected.Contains($target)) { $selected.Add($target) } }
+                continue
+            }
+            $target = Find-SkillTarget -Targets $allTargets -Token $token
+            if (-not $selected.Contains($target)) { $selected.Add($target) }
+        }
+    }
+
+    $content = Update-SkillContentPaths -Content ([System.IO.File]::ReadAllText($sourcePath))
+    if (-not $content.Contains([string]$script:ToolEntryPath)) {
+        Write-LogWarning "$SKILL_FILE_NAME does not mention $($script:ToolEntryPath); its path references may be stale."
+    }
+
+    if ($Context.Options.DryRun) {
+        foreach ($target in $selected) { Write-LogDryRun "write $($target.Path)" }
+        Complete-Step -Context $Context -Name $stepName -Detail "would install for $(@($selected | ForEach-Object { $_.Name }) -join ', ')"
+        return
+    }
+
+    $results = [System.Collections.Generic.List[string]]::new()
+    foreach ($target in $selected) {
+        $changed = $true
+        if ($target.Installed) {
+            $existing = [System.IO.File]::ReadAllText($target.Path)
+            if ($existing -eq $content) { $changed = $false }
+        }
+        if ($changed) { Write-SkillFile -Path $target.Path -Content $content }
+        $state = if ($changed) { 'installed' } else { 'up to date' }
+        $results.Add("$($target.Name) ($state)")
+        Write-LogInfo "$($target.Name): $($target.Path) [$state]"
+    }
+    Complete-Step -Context $Context -Name $stepName -Detail ($results -join '; ')
+}
+
+function Invoke-QuickSkill {
+    param([Parameter(Mandatory)]$Context)
+    $values = @($Context.Options.Values)
+    $subcommand = if ($values.Count -gt 0) { ([string]$values[0]).ToLowerInvariant() } else { 'list' }
+    $rest = @($values | Select-Object -Skip 1)
+    switch ($subcommand) {
+        'list' { Show-SkillList -Context $Context }
+        'path' { Show-SkillPath -Context $Context -Targets ([string[]]$rest) }
+        'install' { Install-Skill -Context $Context -Requested ([string[]]$rest) }
+        default {
+            throw (New-ToolException -Message "Unknown skill command '$subcommand'." -Hint 'Usage: skill [list|install|path] [opencode|claude|codex|all]')
+        }
+    }
+}
 
 $script:IsVerboseLoggingEnabled = $VerboseLog.IsPresent -or ($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundParameters['Verbose'])
 
@@ -7657,6 +8107,7 @@ if ($env:GH_TOOL_NO_MAIN -eq '1') { return }
 $forwardableParameters = Select-ForwardableParameters -BoundParameters $PSBoundParameters
 $isBareInvocation = ($forwardableParameters.Count -eq 0) -and (@($RemainingArguments).Count -eq 0)
 if ($isBareInvocation) {
+    Request-UpdateCheck
     Request-LauncherInstall
     Start-InteractiveShell
     exit 0
@@ -7725,12 +8176,14 @@ $toolOptions = [pscustomobject]@{
     KeepBranch = $KeepBranch.IsPresent
     SkipChecks = $SkipChecks.IsPresent
     AllowLarge = $AllowLarge.IsPresent
+    Apply      = $Apply.IsPresent
     Edit       = $Edit.IsPresent
     MergeMethod = $MergeMethod
 }
 
 $executionReport = New-ExecutionReport
 Write-Host "$TOOL_NAME $TOOL_VERSION" -ForegroundColor DarkGray
+Request-UpdateCheck -PlannedAction $toolOptions.Action
 Request-LauncherInstall -PlannedAction $toolOptions.Action
 try {
     Invoke-GitHubTool -Options $toolOptions -Report $executionReport

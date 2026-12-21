@@ -39,7 +39,7 @@ Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned commit: auto `vX.Y.Z[letter]`, lowercase template body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
+| `vc <subject> [section: item; ...]` | Versioned commit: short, plain title from the subject; details in body sections; auto `vX.Y.Z[letter]`, lowercase body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
 
 The commit type (feat, fix, docs...) is guessed from your words and the changed files:
 `sh fix login bug` becomes `fix: login bug`.
@@ -148,6 +148,9 @@ Which account is used, in order: `--account` for this run, the account pinned to
 | `ver` | Tool version, file locations, PowerShell and Git versions. |
 | `ins [remove\|show]` | Install, remove, or show the `g` launcher and tab completion. |
 | `h [verb]` | Cheat sheet, or details for one verb. |
+| `dr` | Health check of the tool, git, accounts, PAT storage, API, launcher and the current repository. |
+| `up [url] [--apply]` | Check for a newer version (`cfg updateUrl`, https only). `--apply` downloads and replaces the tool files, keeping accounts, settings and undo history, and re-patches `SKILL.md`. The tool also checks automatically on the first use each calendar day (once per day; `up` always checks) and asks `Update now? [Y/n]` before updating. |
+| `skill [list\|install\|path] [target]` | List agent skill locations, install the patched `SKILL.md` for `opencode`, `claude`, `codex`, or `all`, or print a skill path. |
 
 `help`, `--help` and `-h` also open the cheat sheet. Running the tool with no arguments shows it and opens a small `g` prompt.
 
@@ -194,6 +197,17 @@ Which account is used, in order: `--account` for this run, the account pinned to
 ## Old long commands still work
 
 The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kept so old habits and notes keep working. You do not need them.
+
+---
+
+## Added in 2.2.0
+
+| Verb | What it does |
+|---|---|
+| `up --apply` | Download the newer release, replace the tool files, keep accounts/settings/undo history, and re-patch `SKILL.md` (installed agent copies too). `--dry-run` previews. |
+| `skill [list\|install\|path] [target]` | List agent skill locations and install state, install the patched `SKILL.md` for `opencode`, `claude`, `codex`, or `all`, or print a path. |
+| `setup.ps1 -Update` | Replace the files in an existing install from GitHub while keeping data files. |
+| `setup.ps1 -Uninstall [-RemoveData]` | Remove tool files, the `g` launcher block, and installed skill copies. Data files are kept unless `-RemoveData` is given. |
 
 ---
 

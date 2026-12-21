@@ -18,12 +18,12 @@ If the script and this skill disagree, trust the script (see its `h` cheat sheet
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
 
-**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.1.0 or newer, modular)
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.2.0 or newer, modular)
 
 **Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
 
 - `gh-tool.ps1`: the entry file. Always call this one, never a module. It holds the help block, the parameters, and the module loader.
-- `gh-tool\` (inside that root): the numbered modules `01-…` to `23-…`. They must stay next to `gh-tool.ps1`. A missing module stops the script with a clear error.
+- `gh-tool\` (inside that root): the numbered modules `01-…` to `24-…`. They must stay next to `gh-tool.ps1`. A missing module stops the script with a clear error.
 - `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`: created by the tool in the same root. They hold PATs, settings and undo history. Never read, print or commit them.
 - Optional: `build-single-file.ps1` (bundles everything into one script) and `tests\Invoke-GhToolTests.ps1` (offline tests).
 
@@ -40,7 +40,7 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 **Health check:** if anything behaves oddly (missing token, wrong account, launcher, git too old), run `dr`. It checks PowerShell, git, modules, accounts, PAT storage, the GitHub API, the launcher and the current repository, and prints what to fix.
 
-**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
+**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog), `24-skill` (`skill` list/install/path). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
 
 **First run of the tool itself (the `g` launcher offer):**
 
@@ -117,8 +117,8 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 ### 6. Authorization
 
 - **Covered by the standing instruction (no need to ask each time):** every read-only look (`st`, `lo`, `df`, `bl`, `sl`, `cf`, `sc`, `pv`, `wf`, `il`, `rp`, `ver`, `cfg` with no value, `h`, `dr`, `oo list`, `mr`, `sk` with no name, `up`), staging the files for your task, committing, and pushing without force to the current or a new branch, after you reviewed status and diff. That is `c`, `cm`, `br`, `ck`, `ss`, `sp`, `us`, `sy`, `pl`.
-- **Use only when the user's request calls for it:** `pr`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`.
-- **Needs explicit approval each time:** `sh` (arms auto-merge), `mg` (merges and deletes the branch), `--auto-merge`, `-f` / `--force`, `am`, `rs` and any `--yes`, `bd`, `cl`, `rd`, `vs` (changes visibility), `pg`, `--allow-secrets`, `--allow-large`, `--skip-checks`, `bp` (pushes, tags and publishes a release), `--amend` of a pushed commit, and anything else listed under Part 3.5. The script's own confirmation does not replace the user's approval.
+- **Use only when the user's request calls for it:** `pr`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`, `skill install`.
+- **Needs explicit approval each time:** `sh` (arms auto-merge), `mg` (merges and deletes the branch), `--auto-merge`, `-f` / `--force`, `am`, `rs` and any `--yes`, `bd`, `cl`, `rd`, `vs` (changes visibility), `pg`, `--allow-secrets`, `--allow-large`, `--skip-checks`, `bp` (pushes, tags and publishes a release), `up --apply`, `setup.ps1 -Update`, `setup.ps1 -Uninstall`, `--amend` of a pushed commit, and anything else listed under Part 3.5. The script's own confirmation does not replace the user's approval.
 - **Never, unless the user asks:** `at` (prompts for a PAT), `ar`, `an`, `au`, `aa`, `ae`, `ap` (changes which identity acts), `ins`, `cfg <key> <value>`.
 
 ### 7. Accounts and secrets
@@ -157,7 +157,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned commit: auto `vX.Y.Z[letter]`, lowercase template body, `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. |
+| `vc <subject> [section: item; ...]` | Versioned commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body. Auto `vX.Y.Z[letter]`, lowercase template body, `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. |
 
 ### Look around (read-only)
 
@@ -271,7 +271,8 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `ins [remove\|show]` | Install, remove, or show the `g` launcher and tab completion. User-only (edits the PowerShell profile). |
 | `h [verb]` | Cheat sheet, or details for one verb. |
 | `dr` | Health check of the tool, git, accounts, PAT storage, API, launcher and the current repository. Read-only. Fails if a check is red. |
-| `up [url]` | Look for a newer version at the `cfg updateUrl` address (https only). Reports only and never replaces files. |
+| `up [url] [--apply]` | Look for a newer version at the `cfg updateUrl` address (https only). Without `--apply` it only reports. `up --apply` downloads the new release, replaces the tool files, keeps `gh-accounts.json`, `gh-tool.state.json` and `gh-tool.journal.json`, and re-patches `SKILL.md`. The tool also checks on the first use each calendar day (once per day, remembered in `gh-tool.state.json`) and asks `Update now? [Y/n]` (Enter = yes) before updating; explicit `up` always checks. |
+| `skill [list\|install\|path] [target]` | `list` shows OpenCode, Claude Code and Codex skill locations and whether each is installed. `install [opencode\|claude\|codex\|all]` copies the patched `SKILL.md` there. `path [target]` prints the source or target path. `list` and `path` are read-only. |
 
 Help aliases: `help`, `--help`, `-h` all behave like `h`. Running the script with no arguments in a terminal shows the cheat sheet and opens a small `g` prompt for the human. An agent never uses it.
 
@@ -403,7 +404,7 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 - **PATCH (Z):** standard bug fixes or minor changes. Drops any letter suffix and increments sequentially (never skip tens: 9 -> 10 -> 11).
 - **HOTFIX (`a`-`z`):** quick follow-up fixes/tweaks on that exact version. Appends/increments a lowercase letter (`v1.2.10` -> `v1.2.10a` -> `v1.2.10b`). After `z`, the next hotfix rolls to the next patch (`v1.2.11`).
 
-The `vc` verb automates this: it detects the latest version from `CHANGELOG.md` or commit history, bumps according to the rules above, writes a strictly lowercase conventional commit body with `vX.Y.Z[letter]` and only populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`), then prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` in a follow-up commit. Trigger a hotfix bump with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+The `vc` verb automates this: it detects the latest version from `CHANGELOG.md` or commit history, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. Then it prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` in a follow-up commit. Trigger a hotfix bump with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
 
 Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10a`, `2.0.0`.
 
