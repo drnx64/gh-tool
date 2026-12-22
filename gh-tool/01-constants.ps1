@@ -2,7 +2,7 @@
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.5.0'
+$TOOL_VERSION = '2.6.0'
 $TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
 $TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'

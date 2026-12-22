@@ -588,6 +588,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\Invoke-GhToolTests.p
 - Never commit `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, or `.env`.
 - `gh-accounts.template.json` has no credentials and is safe to commit.
 - The tool scans staged changes for common secret patterns and blocks commits that look risky.
+The offline suite runs the same way on Linux and macOS with `pwsh`, and on Windows with both PowerShell 7 (`pwsh`) and Windows PowerShell 5.1 (`powershell`). The GitHub Actions workflow in `.github/workflows/ci.yml` checks that matrix, keeps `setup.ps1` ASCII-only, parses the scripts, and verifies the bundled `gh-tool.ps1` matches the modules.
+
 - On Windows, stored tokens are encrypted with DPAPI for your user and machine.
 - On other systems, keep `gh-accounts.json` private (`chmod 600`) or use environment variables.
 - If a token is exposed, revoke it on GitHub right away.

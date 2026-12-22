@@ -2,6 +2,21 @@
 
 ---
 
+## [ v0.1.2c ]
+
+**⬩ whats new**
+
+- run offline tests on linux, macos, windows powershell 7, and windows powershell 5.1
+- check the single-file bundle and ascii-only setup script in ci
+- fix cross-platform path handling in setup and tests
+- ignore gh-accounts backup file in git
+
+**⬩ test**
+
+- run suite under windows powershell 5.1
+
+---
+
 ## [ v0.1.1d ]
 
 **⬩ whats new**

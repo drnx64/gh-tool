@@ -249,7 +249,7 @@
     (remembered in gh-tool.state.json) and asks whether to update; Enter means yes.
     Run "up" any time to check explicitly, bypassing the daily limit.
     Exit codes: 0 success (warnings included), 1 failure.
-    Version: 2.5.0
+    Version: 2.6.0
 #>
 #Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false, DefaultParameterSetName = 'Workflow')]
@@ -527,7 +527,7 @@ $script:ToolDirectoryPath = $PSScriptRoot
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.5.0'
+$TOOL_VERSION = '2.6.0'
 $TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
 $TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
@@ -8595,7 +8595,9 @@ function New-SecretHookScript {
         '  echo "gh-tool secret scan skipped: PowerShell was not found" >&2',
         '  exit 0',
         'fi',
-        'OUTPUT=$(GH_TOOL_NO_UPDATE_CHECK=1 GH_TOOL_NO_LAUNCHER_PROMPT=1 "$POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$TOOL" sc 2>&1)',
+        'SHELL_ARGS="-NoProfile -File"',
+        'case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) SHELL_ARGS="-NoProfile -ExecutionPolicy Bypass -File" ;; esac',
+        'OUTPUT=$(GH_TOOL_NO_UPDATE_CHECK=1 GH_TOOL_NO_LAUNCHER_PROMPT=1 "$POWERSHELL" $SHELL_ARGS "$TOOL" sc 2>&1)',
         'STATUS=$?',
         'if [ "$STATUS" -ne 0 ]; then',
         '  printf "%s\n" "$OUTPUT" >&2',

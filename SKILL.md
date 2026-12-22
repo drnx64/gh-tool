@@ -18,7 +18,7 @@ If the script and this skill disagree, trust the script (see its `h` cheat sheet
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
 
-**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.5.0 or newer, modular)
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.6.0 or newer, modular)
 
 **Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
 

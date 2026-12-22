@@ -38,8 +38,8 @@ Remove the tool files, the g launcher block, and installed agent skill copies.
 Accounts, settings and undo history are kept unless -RemoveData is also given.
 
 .PARAMETER RemoveData
-With -Uninstall, also delete gh-accounts.json, gh-tool.state.json and
-gh-tool.journal.json.
+With -Uninstall, also delete gh-accounts.json, gh-accounts.backup.json,
+gh-tool.state.json and gh-tool.journal.json.
 #>
 [CmdletBinding()]
 param(
@@ -72,6 +72,10 @@ $ProfileBlockEnd = '# <<< gh-tool launcher <<<'
 $tempRoot = ''
 $destination = ''
 $installedSkillPaths = @()
+
+function Test-IsWindowsPlatform {
+    return ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
+}
 
 $scriptPath = ''
 try {
@@ -384,7 +388,12 @@ function Get-SkillTargets {
     foreach ($definition in $definitions) {
         $path = $userHome
         foreach ($part in $definition.Parts) { $path = Join-Path $path $part }
-        $targets += [pscustomobject]@{ Name = $definition.Name; Path = $path }
+        $detectPath = Join-Path $userHome $definition.Parts[0]
+        $targets += [pscustomobject]@{
+            Name     = $definition.Name
+            Path     = $path
+            Detected = (Test-Path -LiteralPath $detectPath -PathType Container)
+        }
     }
     return $targets
 }
@@ -430,7 +439,8 @@ function Remove-LauncherFromProfiles {
     $profiles = @()
     $override = [string]$env:GH_TOOL_PROFILE_FILES
     if ($override) {
-        $profiles = @($override -split ';' | Where-Object { $_ })
+        $separator = [string][System.IO.Path]::PathSeparator
+        $profiles = @($override -split [regex]::Escape($separator) | Where-Object { $_ })
     }
     else {
         if ($PROFILE) {
@@ -438,7 +448,9 @@ function Remove-LauncherFromProfiles {
         }
         $documents = [Environment]::GetFolderPath('MyDocuments')
         if (-not $documents) { $documents = Join-Path (Get-UserHomePath) 'Documents' }
-        $profiles += (Join-Path (Join-Path $documents 'WindowsPowerShell') 'profile.ps1')
+        if (Test-IsWindowsPlatform) {
+            $profiles += (Join-Path (Join-Path $documents 'WindowsPowerShell') 'profile.ps1')
+        }
         $profiles += (Join-Path (Join-Path $documents 'PowerShell') 'profile.ps1')
     }
 
@@ -708,7 +720,9 @@ try {
     $sourceDir = $scriptDir
 
     $useExisting = $false
-    if ($isInRepo -and ([System.IO.Path]::GetFullPath($sourceDir).TrimEnd('\') -ieq $destination.TrimEnd('\'))) {
+    $sourceFull = [System.IO.Path]::GetFullPath($sourceDir).TrimEnd([char[]]@('\', '/'))
+    $destinationFull = $destination.TrimEnd([char[]]@('\', '/'))
+    if ($isInRepo -and ($sourceFull -ieq $destinationFull)) {
         $useExisting = $true
     }
     elseif (Test-Path -LiteralPath $destination) {
@@ -783,11 +797,7 @@ try {
         Write-Info 'Skipping agent skill install.'
     }
     elseif (Test-Path -LiteralPath $skillFile -PathType Leaf) {
-        $targets = @(
-            @{ Name = 'OpenCode';    Path = (Join-Path $userHome '.opencode\skills\gh-tool\SKILL.md'); Detected = (Test-Path -LiteralPath (Join-Path $userHome '.opencode')) },
-            @{ Name = 'Claude Code'; Path = (Join-Path $userHome '.claude\skills\gh-tool\SKILL.md');   Detected = (Test-Path -LiteralPath (Join-Path $userHome '.claude')) },
-            @{ Name = 'Codex';       Path = (Join-Path $userHome '.codex\skills\gh-tool\SKILL.md');    Detected = (Test-Path -LiteralPath (Join-Path $userHome '.codex')) }
-        )
+        $targets = @(Get-SkillTargets)
 
         $installSkill = $true
         if (-not $Yes) {

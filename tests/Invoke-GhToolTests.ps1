@@ -10,11 +10,18 @@
     Exit code is the number of failed tests.
 #>
 [CmdletBinding()]
-param([string]$ToolPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'gh-tool.ps1'))
+param([string]$ToolPath = '')
+
+if (-not $ToolPath) {
+    $repositoryRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+    $ToolPath = Join-Path $repositoryRoot 'gh-tool.ps1'
+}
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $shellPath = (Get-Process -Id $PID).Path
+$shellExecutionPolicyArgs = @()
+if ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT) { $shellExecutionPolicyArgs = @('-ExecutionPolicy', 'Bypass') }
 $workspace = Join-Path ([System.IO.Path]::GetTempPath()) ("gh-tool-tests-" + [guid]::NewGuid().ToString('N'))
 $bareRepository = Join-Path $workspace 'remote.git'
 $workRepository = Join-Path $workspace 'work'
@@ -37,7 +44,7 @@ function Invoke-Tool {
         $env:GH_TOKEN = ''
         $env:GH_TOOL_API_URL = 'http://127.0.0.1:9'
         $env:GH_TOOL_NO_UPDATE_CHECK = '1'
-        $text = & $shellPath -NoProfile -File $ToolPath @Arguments 2>&1 | Out-String
+        $text = & $shellPath -NoProfile @shellExecutionPolicyArgs -File $ToolPath @Arguments 2>&1 | Out-String
         return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
     }
     finally { Pop-Location }
@@ -61,7 +68,7 @@ function Invoke-ToolAt {
         $env:GH_TOKEN = ''
         $env:GH_TOOL_API_URL = 'http://127.0.0.1:9'
         $env:GH_TOOL_NO_UPDATE_CHECK = '1'
-        $text = & $shellPath -NoProfile -File $ScriptPath @Arguments 2>&1 | Out-String
+        $text = & $shellPath -NoProfile @shellExecutionPolicyArgs -File $ScriptPath @Arguments 2>&1 | Out-String
         return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
     }
     finally {
@@ -291,7 +298,7 @@ try {
 
         $install = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('skill', 'install', 'opencode') -Environment $envMap
         Assert-Succeeds $install
-        $installedPath = Join-Path $skillHome '.opencode\skills\gh-tool\SKILL.md'
+        $installedPath = Join-Path (Join-Path (Join-Path (Join-Path $skillHome '.opencode') 'skills') 'gh-tool') 'SKILL.md'
         Assert-True (Test-Path -LiteralPath $installedPath -PathType Leaf) 'skill file was not installed'
         $installedText = [System.IO.File]::ReadAllText($installedPath)
         Assert-True ($installedText.Contains($ToolPath)) 'installed SKILL.md does not point at this tool'
@@ -337,7 +344,7 @@ try {
             Set-Content -LiteralPath (Join-Path $updateToolDir $name) -Value '{"keep":true}'
         }
         $skillHome = Join-Path $workspace 'update-skill-home'
-        $installedSkill = Join-Path $skillHome '.opencode\skills\gh-tool\SKILL.md'
+        $installedSkill = Join-Path (Join-Path (Join-Path (Join-Path $skillHome '.opencode') 'skills') 'gh-tool') 'SKILL.md'
         New-Item -ItemType Directory -Path (Split-Path -Parent $installedSkill) -Force | Out-Null
         Set-Content -LiteralPath $installedSkill -Value 'old skill'
 
@@ -403,7 +410,7 @@ try {
         $envMap = @{ GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
         $installed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('hk', 'install') -Environment $envMap
         Assert-Succeeds $installed
-        $hookPath = Join-Path $workRepository '.git\hooks\pre-commit'
+        $hookPath = Join-Path (Join-Path (Join-Path $workRepository '.git') 'hooks') 'pre-commit'
         Assert-True ((Test-Path -LiteralPath $hookPath -PathType Leaf) -and ([System.IO.File]::ReadAllText($hookPath).Contains('gh-tool-secret-scan-hook'))) 'hook was not installed'
         $status = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('hk', 'status') -Environment $envMap
         Assert-Succeeds $status
@@ -414,7 +421,7 @@ try {
     }
     Test-Case 'gw creates, lists, and removes a worktree beside the repository' {
         $envMap = @{ GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
-        $worktreePath = Join-Path $workspace 'work-worktrees\feature-wt'
+        $worktreePath = Join-Path (Join-Path $workspace 'work-worktrees') 'feature-wt'
         $dryRun = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'add', 'feature-wt', '--dry-run') -Environment $envMap
         Assert-Succeeds $dryRun
         Assert-True ($dryRun.Text -match 'work-worktrees') 'dry run did not show the default worktree path'
@@ -436,7 +443,7 @@ try {
         Push-Location $workspace
         try {
             $env:GITHUB_TOKEN = 'fake-token-for-offline-tests'
-            $text = & $shellPath -NoProfile -File $ToolPath 'mr' 'lo' 2>&1 | Out-String
+            $text = & $shellPath -NoProfile @shellExecutionPolicyArgs -File $ToolPath 'mr' 'lo' 2>&1 | Out-String
             Assert-True ($text -match 'repositor') 'no multi-repo output'
         }
         finally { Pop-Location }

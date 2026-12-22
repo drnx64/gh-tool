@@ -1,5 +1,6 @@
 # local tool state and secrets - never commit these
 gh-accounts.json
+gh-accounts.backup.json
 gh-tool.state.json
 gh-tool.journal.json
 .env

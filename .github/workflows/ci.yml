@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }}, ${{ matrix.shell }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: pwsh
+          - os: macos-latest
+            shell: pwsh
+          - os: windows-latest
+            shell: pwsh
+          - os: windows-latest
+            shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run offline tests
+        shell: ${{ matrix.shell }}
+        run: ./tests/Invoke-GhToolTests.ps1
+
+  bundle:
+    name: Bundle and setup check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check setup.ps1 is ASCII only
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes('setup.ps1')
+          $nonAscii = @($bytes | Where-Object { $_ -gt 127 })
+          if ($nonAscii.Count -gt 0) { throw "setup.ps1 contains $($nonAscii.Count) non-ASCII byte(s)." }
+      - name: Check PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($file in @('gh-tool.ps1', 'setup.ps1', 'build-single-file.ps1', 'tests/Invoke-GhToolTests.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$tokens, [ref]$errors)
+            if ($errors -and $errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$file`: $($_.Message)" }
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+      - name: Check bundled gh-tool.ps1 is current
+        shell: pwsh
+        run: |
+          ./build-single-file.ps1 -OutputPath ./gh-tool.ps1
+          git diff --exit-code -- gh-tool.ps1

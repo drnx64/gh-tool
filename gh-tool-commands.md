@@ -203,6 +203,13 @@ The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kep
 
 ---
 
+## Added in 2.6.0
+
+- CI runs the offline tests on Linux, macOS, Windows PowerShell 7, and Windows PowerShell 5.1, and checks the single-file bundle and ASCII-only `setup.ps1`.
+- Cross-platform path handling in `setup.ps1` and the test suite; `gh-accounts.backup.json` is now ignored by git.
+
+---
+
 ## Added in 2.5.0
 
 | Verb | What it does |

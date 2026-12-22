@@ -11,14 +11,19 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'gh-tool.bundle.ps1')
+    [string]$OutputPath = ''
 )
+
+if (-not $OutputPath) {
+    $OutputPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'gh-tool.bundle.ps1'
+}
 
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$entryPath = Join-Path $PSScriptRoot 'gh-tool.ps1'
-$moduleDirectory = Join-Path $PSScriptRoot 'gh-tool'
+$scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$entryPath = Join-Path $scriptRoot 'gh-tool.ps1'
+$moduleDirectory = Join-Path $scriptRoot 'gh-tool'
 $loaderStartMarker = '# region module loader'
 $loaderEndMarker = '# endregion module loader'
 
