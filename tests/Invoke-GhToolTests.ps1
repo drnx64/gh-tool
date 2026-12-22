@@ -332,7 +332,7 @@ try {
         $updateFile = Join-Path $workspace 'update-constants.txt'
         Set-Content -LiteralPath $updateFile -Value "`$TOOL_VERSION = '9.9.9'" -Encoding UTF8
 
-        $dataFiles = @('gh-accounts.json', 'gh-tool.state.json', 'gh-tool.journal.json')
+        $dataFiles = @('gh-accounts.json', 'gh-accounts.backup.json', 'gh-tool.state.json', 'gh-tool.journal.json')
         foreach ($name in $dataFiles) {
             Set-Content -LiteralPath (Join-Path $updateToolDir $name) -Value '{"keep":true}'
         }
@@ -372,6 +372,45 @@ try {
         Assert-True ($r.Text -match 'demo-project') 'project name missing from the plan'
         Assert-True ($r.Text -match 'node') 'gitignore template missing from the plan'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $newProjectDir '.git'))) 'dry run initialized a repository'
+    }
+    Test-Case 'ab creates an encrypted backup and restores accounts' {
+        $backupToolDir = Join-Path $workspace 'backup-tool'
+        New-Item -ItemType Directory -Path $backupToolDir | Out-Null
+        Copy-Item -LiteralPath $ToolPath -Destination $backupToolDir
+        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $ToolPath) 'gh-tool') -Destination $backupToolDir -Recurse
+        $backupToolScript = Join-Path $backupToolDir 'gh-tool.ps1'
+        $syntheticAccounts = Join-Path $backupToolDir 'gh-accounts.json'
+        $syntheticToken = 'fixture-' + 'value-123456'
+        $fixture = [ordered]@{
+            default  = 'a1'
+            accounts = @([ordered]@{ id = 'a1'; login = 'tester'; token = $syntheticToken; gitName = 'T'; gitEmail = 't@example.com' })
+        }
+        Set-Content -LiteralPath $syntheticAccounts -Value ($fixture | ConvertTo-Json -Depth 5) -Encoding UTF8
+        $backupPath = Join-Path $workspace 'accounts-backup.json'
+        $envMap = @{ GH_TOOL_BACKUP_PASSWORD = 'test-password-123'; GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
+        $created = Invoke-ToolAt -ScriptPath $backupToolScript -Arguments @('ab', 'backup', $backupPath) -Environment $envMap -WorkDirectory $workspace
+        Assert-Succeeds $created
+        Assert-True (Test-Path -LiteralPath $backupPath -PathType Leaf) 'backup file was not created'
+        Assert-True (-not ([System.IO.File]::ReadAllText($backupPath).Contains($syntheticToken))) 'backup contains the plain token'
+        Remove-Item -LiteralPath $syntheticAccounts -Force
+        $restored = Invoke-ToolAt -ScriptPath $backupToolScript -Arguments @('ab', 'restore', $backupPath, '--yes') -Environment $envMap -WorkDirectory $workspace
+        Assert-Succeeds $restored
+        Assert-True (Test-Path -LiteralPath $syntheticAccounts -PathType Leaf) 'accounts file was not restored'
+        $restoredText = [System.IO.File]::ReadAllText($syntheticAccounts)
+        Assert-True ($restoredText.Contains('"a1"') -and $restoredText.Contains('tester')) 'restored accounts are missing data'
+    }
+    Test-Case 'hk installs and removes the secret-scan pre-commit hook' {
+        $envMap = @{ GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
+        $installed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('hk', 'install') -Environment $envMap
+        Assert-Succeeds $installed
+        $hookPath = Join-Path $workRepository '.git\hooks\pre-commit'
+        Assert-True ((Test-Path -LiteralPath $hookPath -PathType Leaf) -and ([System.IO.File]::ReadAllText($hookPath).Contains('gh-tool-secret-scan-hook'))) 'hook was not installed'
+        $status = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('hk', 'status') -Environment $envMap
+        Assert-Succeeds $status
+        Assert-True ($status.Text -match 'installed') 'status did not report the installed hook'
+        $removed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('hk', 'remove') -Environment $envMap
+        Assert-Succeeds $removed
+        Assert-True (-not (Test-Path -LiteralPath $hookPath)) 'hook was not removed'
     }
     Test-Case 'multi-repo runs a read-only verb' {
         Push-Location $workspace

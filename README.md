@@ -484,6 +484,9 @@ Version rules used by `vc`:
 .\gh-tool.ps1 ap demo-account            # pin account to this repo
 .\gh-tool.ps1 an old-id=new-id           # rename an account
 .\gh-tool.ps1 ar old-id                  # remove an account and its PAT
+.\gh-tool.ps1 ab                         # password-encrypted backup of accounts
+.\gh-tool.ps1 ab restore backup.json     # restore accounts from a backup
+.\gh-tool.ps1 hk install                 # pre-commit hook that runs the secret scan
 ```
 
 ### Settings and extra helpers

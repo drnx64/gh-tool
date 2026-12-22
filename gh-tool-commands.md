@@ -123,6 +123,7 @@ The commit type (feat, fix, docs...) is guessed from your words and the changed 
 | `ig <templates>` | Add `.gitignore` rules. Templates: `base web node python dotnet java windows vscode`. |
 | `lc [mit\|unlicense]` | Write a LICENSE file. |
 | `sc` | Scan staged (or changed) files for tokens and keys. |
+| `hk [status\|install\|remove]` | Install a pre-commit hook that runs the secret scan even when committing with plain `git`. Existing foreign hooks are backed up with `--yes`. |
 
 ## Accounts
 
@@ -137,6 +138,7 @@ The commit type (feat, fix, docs...) is guessed from your words and the changed 
 | `an <old> <new>` | Rename an account, keeping its token. |
 | `ap [id\|none]` | Pin an account to this repository. No id shows the pin. |
 | `ae` | Encrypt stored tokens with Windows DPAPI. |
+| `ab [backup\|restore] [path]` | Create or restore a password-encrypted backup of all accounts (default `gh-accounts.backup.json`). |
 
 Which account is used, in order: `--account` for this run, the account pinned to the repo (`ap`), the active account (`au`), then a `GITHUB_TOKEN` from `.env` or the environment.
 
@@ -197,6 +199,15 @@ Which account is used, in order: `--account` for this run, the account pinned to
 ## Old long commands still work
 
 The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kept so old habits and notes keep working. You do not need them.
+
+---
+
+## Added in 2.4.0
+
+| Verb | What it does |
+|---|---|
+| `ab [backup\|restore] [path]` | Create a password-encrypted backup of all accounts (AES-256, PBKDF2), or restore one. Default path is `gh-accounts.backup.json`; the plain tokens never appear in the file. |
+| `hk [status\|install\|remove]` | Install a pre-commit hook that runs `sc` before every commit, including commits made with plain `git`. `--dry-run` previews, `--yes` replaces a foreign hook after backing it up. |
 
 ---
 

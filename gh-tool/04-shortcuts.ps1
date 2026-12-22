@@ -314,6 +314,10 @@ $SHORTCUTS = @(
         param($Words)
         return (New-ActionParameters 'scan' $Words)
     }
+    New-ShortcutEntry 'hk' 'Files and safety' 'hk [status|install|remove]' 'pre-commit hook that runs the secret scan even when committing with plain git' {
+        param($Words)
+        return (New-ActionParameters 'hooks' $Words)
+    }
 
     New-ShortcutEntry 'ac' 'Accounts' 'ac' 'list accounts' {
         param($Words)
@@ -353,6 +357,10 @@ $SHORTCUTS = @(
     New-ShortcutEntry 'ae' 'Accounts' 'ae' 'encrypt stored PATs with Windows DPAPI' {
         param($Words)
         return (New-ActionParameters 'encrypt' $Words)
+    }
+    New-ShortcutEntry 'ab' 'Accounts' 'ab [restore] [path]' 'password-encrypted backup of accounts; ab restore [path] brings it back' {
+        param($Words)
+        return (New-ActionParameters 'accountbackup' $Words)
     }
 
     New-ShortcutEntry 'cfg' 'Tool' 'cfg [key] [value]' 'show or change settings (mergeMethod, protectedBranches)' {

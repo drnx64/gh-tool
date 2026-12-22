@@ -13,10 +13,12 @@ $QUICK_ACTIONS = [ordered]@{
     config     = @{ Handler = 'Invoke-QuickConfig';      Scope = 'none';    NeedsApi = $false; Quiet = $false }
     install    = @{ Handler = 'Invoke-QuickInstall';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
     encrypt    = @{ Handler = 'Invoke-QuickEncrypt';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
+    accountbackup = @{ Handler = 'Invoke-QuickAccountBackup'; Scope = 'none'; NeedsApi = $false; Quiet = $false }
     ignore     = @{ Handler = 'Invoke-QuickIgnore';      Scope = 'none';    NeedsApi = $false; Quiet = $false }
     license    = @{ Handler = 'Invoke-QuickLicense';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
     pin        = @{ Handler = 'Invoke-QuickPin';         Scope = 'local';   NeedsApi = $false; Quiet = $false }
     scan       = @{ Handler = 'Invoke-QuickScan';        Scope = 'local';   NeedsApi = $false; Quiet = $false }
+    hooks      = @{ Handler = 'Invoke-QuickHooks';       Scope = 'local';   NeedsApi = $false; Quiet = $false }
     conflicts  = @{ Handler = 'Invoke-QuickConflicts';   Scope = 'local';   NeedsApi = $false; Quiet = $false }
     branches   = @{ Handler = 'Invoke-QuickBranches';    Scope = 'local';   NeedsApi = $false; Quiet = $true }
     delbranch  = @{ Handler = 'Invoke-QuickDeleteBranch'; Scope = 'local';  NeedsApi = $false; Quiet = $false }

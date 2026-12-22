@@ -2,7 +2,7 @@
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.3.0'
+$TOOL_VERSION = '2.4.0'
 $TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
 $TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
@@ -21,8 +21,11 @@ $TOKEN_VARIABLE_NAME = 'GITHUB_TOKEN'
 $ENV_FILE_NAME = '.env'
 $TOOL_IGNORE_FILE_NAME = '.gh-toolignore'
 $ACCOUNTS_FILE_NAME = 'gh-accounts.json'
+$ACCOUNTS_BACKUP_FILE_NAME = 'gh-accounts.backup.json'
+$ACCOUNTS_BACKUP_FORMAT = 'gh-tool-accounts-backup'
+$ACCOUNTS_BACKUP_ITERATIONS = 120000
 $STATE_FILE_NAME = 'gh-tool.state.json'
-$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
+$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $ACCOUNTS_BACKUP_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
 $TOKEN_ENCRYPTED_PREFIX = 'dpapi:'
 $SKILL_FILE_NAME = 'SKILL.md'
 $SKILL_PLACEHOLDER_SCRIPT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'

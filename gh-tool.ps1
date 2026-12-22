@@ -249,7 +249,7 @@
     (remembered in gh-tool.state.json) and asks whether to update; Enter means yes.
     Run "up" any time to check explicitly, bypassing the daily limit.
     Exit codes: 0 success (warnings included), 1 failure.
-    Version: 2.3.0
+    Version: 2.4.0
 #>
 #Requires -Version 5.1
 [CmdletBinding(PositionalBinding = $false, DefaultParameterSetName = 'Workflow')]
@@ -527,7 +527,7 @@ $script:ToolDirectoryPath = $PSScriptRoot
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.3.0'
+$TOOL_VERSION = '2.4.0'
 $TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
 $TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
@@ -546,8 +546,11 @@ $TOKEN_VARIABLE_NAME = 'GITHUB_TOKEN'
 $ENV_FILE_NAME = '.env'
 $TOOL_IGNORE_FILE_NAME = '.gh-toolignore'
 $ACCOUNTS_FILE_NAME = 'gh-accounts.json'
+$ACCOUNTS_BACKUP_FILE_NAME = 'gh-accounts.backup.json'
+$ACCOUNTS_BACKUP_FORMAT = 'gh-tool-accounts-backup'
+$ACCOUNTS_BACKUP_ITERATIONS = 120000
 $STATE_FILE_NAME = 'gh-tool.state.json'
-$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
+$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $ACCOUNTS_BACKUP_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
 $TOKEN_ENCRYPTED_PREFIX = 'dpapi:'
 $SKILL_FILE_NAME = 'SKILL.md'
 $SKILL_PLACEHOLDER_SCRIPT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
@@ -1373,6 +1376,10 @@ $SHORTCUTS = @(
         param($Words)
         return (New-ActionParameters 'scan' $Words)
     }
+    New-ShortcutEntry 'hk' 'Files and safety' 'hk [status|install|remove]' 'pre-commit hook that runs the secret scan even when committing with plain git' {
+        param($Words)
+        return (New-ActionParameters 'hooks' $Words)
+    }
 
     New-ShortcutEntry 'ac' 'Accounts' 'ac' 'list accounts' {
         param($Words)
@@ -1412,6 +1419,10 @@ $SHORTCUTS = @(
     New-ShortcutEntry 'ae' 'Accounts' 'ae' 'encrypt stored PATs with Windows DPAPI' {
         param($Words)
         return (New-ActionParameters 'encrypt' $Words)
+    }
+    New-ShortcutEntry 'ab' 'Accounts' 'ab [restore] [path]' 'password-encrypted backup of accounts; ab restore [path] brings it back' {
+        param($Words)
+        return (New-ActionParameters 'accountbackup' $Words)
     }
 
     New-ShortcutEntry 'cfg' 'Tool' 'cfg [key] [value]' 'show or change settings (mergeMethod, protectedBranches)' {
@@ -4412,6 +4423,7 @@ $SECRET_PLACEHOLDER_PATTERN = '(?i)example|your|xxxx|changeme|placeholder|sample
 $SECRET_PATH_RULES = @(
     @{ Name = 'environment file';   Pattern = '(^|/)\.env(\.[^/]+)?$'; Exempt = '\.(example|sample|template|dist)$' }
     @{ Name = 'gh-tool account file'; Pattern = '(^|/)gh-accounts\.json$'; Exempt = $null }
+    @{ Name = 'gh-tool account backup'; Pattern = '(^|/)gh-accounts\.backup\.json$'; Exempt = $null }
     @{ Name = 'private key file';   Pattern = '(^|/)(id_rsa|id_ed25519|id_ecdsa)$|\.(pem|pfx|p12|key)$'; Exempt = $null }
 )
 
@@ -4668,10 +4680,12 @@ $QUICK_ACTIONS = [ordered]@{
     config     = @{ Handler = 'Invoke-QuickConfig';      Scope = 'none';    NeedsApi = $false; Quiet = $false }
     install    = @{ Handler = 'Invoke-QuickInstall';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
     encrypt    = @{ Handler = 'Invoke-QuickEncrypt';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
+    accountbackup = @{ Handler = 'Invoke-QuickAccountBackup'; Scope = 'none'; NeedsApi = $false; Quiet = $false }
     ignore     = @{ Handler = 'Invoke-QuickIgnore';      Scope = 'none';    NeedsApi = $false; Quiet = $false }
     license    = @{ Handler = 'Invoke-QuickLicense';     Scope = 'none';    NeedsApi = $false; Quiet = $false }
     pin        = @{ Handler = 'Invoke-QuickPin';         Scope = 'local';   NeedsApi = $false; Quiet = $false }
     scan       = @{ Handler = 'Invoke-QuickScan';        Scope = 'local';   NeedsApi = $false; Quiet = $false }
+    hooks      = @{ Handler = 'Invoke-QuickHooks';       Scope = 'local';   NeedsApi = $false; Quiet = $false }
     conflicts  = @{ Handler = 'Invoke-QuickConflicts';   Scope = 'local';   NeedsApi = $false; Quiet = $false }
     branches   = @{ Handler = 'Invoke-QuickBranches';    Scope = 'local';   NeedsApi = $false; Quiet = $true }
     delbranch  = @{ Handler = 'Invoke-QuickDeleteBranch'; Scope = 'local';  NeedsApi = $false; Quiet = $false }
@@ -6102,6 +6116,7 @@ function Test-LauncherInstalled {
 function Request-LauncherInstall {
     param([string]$PlannedAction)
     if ($PlannedAction -eq 'ins') { return }
+    if ($env:GH_TOOL_NO_LAUNCHER_PROMPT -eq '1') { return }
     if (-not (Test-CanPromptUser)) { return }
     if ((Get-ToolSetting -Name 'launcherOffered') -eq 'yes') { return }
 
@@ -8208,6 +8223,459 @@ function Invoke-InitWizard {
         Description = $description
         Visibility  = $visibility
         Templates   = [string[]]@($templates)
+    }
+}
+
+# ---- module: 26-accounts-backup.ps1 ----
+# ----------------------------------------------------------------------------
+# ab: password-encrypted backup and restore of gh-accounts.json
+# ----------------------------------------------------------------------------
+# The backup is a JSON envelope holding AES-256-CBC ciphertext. The key comes from
+# PBKDF2 (Rfc2898DeriveBytes) over the password and a random salt. Tokens that are
+# readable on this machine are stored inside the encrypted payload as plain text so
+# the backup can be restored on another machine; Save-AccountsConfig re-protects them
+# with the local platform encryption on restore.
+
+function Resolve-AccountBackupPath {
+    param([AllowEmptyString()][string]$Path = '')
+    if (-not $Path) { return (Join-Path (Get-ToolDirectory) $ACCOUNTS_BACKUP_FILE_NAME) }
+    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    if (Test-Path -LiteralPath $resolved -PathType Container) {
+        return (Join-Path $resolved $ACCOUNTS_BACKUP_FILE_NAME)
+    }
+    return $resolved
+}
+
+function ConvertFrom-BackupSecureString {
+    param([Parameter(Mandatory)][System.Security.SecureString]$Secure)
+    $pointer = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
+    try { return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
+    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
+}
+
+function Read-AccountBackupPassword {
+    param(
+        [Parameter(Mandatory)][string]$Prompt,
+        [switch]$Confirm
+    )
+    $override = [string]$env:GH_TOOL_BACKUP_PASSWORD
+    if ($override) {
+        if ($override.Length -lt 8) {
+            throw (New-ToolException -Message 'The backup password must be at least 8 characters.' -Hint 'This environment variable is a testing seam; unset it for normal use.')
+        }
+        return $override
+    }
+    if (-not (Test-CanPromptUser)) {
+        throw (New-ToolException -Message 'A backup password is needed.' -Hint 'Run this in an interactive terminal. Automation can set GH_TOOL_BACKUP_PASSWORD.')
+    }
+    $plain = ''
+    try {
+        $secure = Read-Host -Prompt "  $Prompt" -AsSecureString
+        if ($null -ne $secure -and $secure.Length -gt 0) { $plain = ConvertFrom-BackupSecureString -Secure $secure }
+    }
+    catch {
+        throw (New-ToolException -Message 'The backup password could not be read from this terminal.' -Details @($_.Exception.Message))
+    }
+    if ($plain.Length -lt 8) {
+        throw (New-ToolException -Message 'The backup password must be at least 8 characters.' -Hint 'Use a longer password; it protects every token in the backup.')
+    }
+    if ($Confirm) {
+        $again = ''
+        try {
+            $second = Read-Host -Prompt '  Repeat the password' -AsSecureString
+            if ($null -ne $second -and $second.Length -gt 0) { $again = ConvertFrom-BackupSecureString -Secure $second }
+        }
+        catch {
+            throw (New-ToolException -Message 'The backup password could not be read from this terminal.' -Details @($_.Exception.Message))
+        }
+        if ($again -ne $plain) {
+            throw (New-ToolException -Message 'The passwords did not match. Nothing was written.')
+        }
+    }
+    return $plain
+}
+
+function Get-AccountBackupKey {
+    param(
+        [Parameter(Mandatory)][string]$Password,
+        [Parameter(Mandatory)][byte[]]$Salt,
+        [Parameter(Mandatory)][int]$Iterations
+    )
+    $derive = New-Object System.Security.Cryptography.Rfc2898DeriveBytes($Password, $Salt, $Iterations)
+    try { return $derive.GetBytes(32) }
+    finally { $derive.Dispose() }
+}
+
+function Protect-AccountBackupText {
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$PlainText,
+        [Parameter(Mandatory)][string]$Password
+    )
+    $salt = New-Object byte[] 16
+    $iv = New-Object byte[] 16
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $random.GetBytes($salt)
+        $random.GetBytes($iv)
+    }
+    finally { $random.Dispose() }
+
+    $key = Get-AccountBackupKey -Password $Password -Salt $salt -Iterations $ACCOUNTS_BACKUP_ITERATIONS
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.KeySize = 256
+        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+        $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $key
+        $aes.IV = $iv
+        $encryptor = $aes.CreateEncryptor()
+        try {
+            $plainBytes = [System.Text.Encoding]::UTF8.GetBytes($PlainText)
+            $cipherBytes = $encryptor.TransformFinalBlock($plainBytes, 0, $plainBytes.Length)
+        }
+        finally { $encryptor.Dispose() }
+    }
+    finally { $aes.Dispose() }
+
+    return [pscustomobject]@{
+        Iterations = $ACCOUNTS_BACKUP_ITERATIONS
+        Salt       = [Convert]::ToBase64String($salt)
+        Iv         = [Convert]::ToBase64String($iv)
+        Ciphertext = [Convert]::ToBase64String($cipherBytes)
+    }
+}
+
+function Unprotect-AccountBackupText {
+    param(
+        [Parameter(Mandatory)]$Envelope,
+        [Parameter(Mandatory)][string]$Password
+    )
+    try {
+        $iterations = [int](Get-OptionalProperty -InputObject $Envelope -Name 'iterations')
+        $salt = [Convert]::FromBase64String([string](Get-OptionalProperty -InputObject $Envelope -Name 'salt'))
+        $iv = [Convert]::FromBase64String([string](Get-OptionalProperty -InputObject $Envelope -Name 'iv'))
+        $cipherBytes = [Convert]::FromBase64String([string](Get-OptionalProperty -InputObject $Envelope -Name 'ciphertext'))
+    }
+    catch {
+        throw (New-ToolException -Message 'The backup file is missing its encryption fields.' -Hint 'Point ab restore at a file created by ab.')
+    }
+    if ($iterations -lt 1000 -or $salt.Length -lt 8 -or $iv.Length -ne 16 -or $cipherBytes.Length -eq 0) {
+        throw (New-ToolException -Message 'The backup file has invalid encryption fields.' -Hint 'Point ab restore at a file created by ab.')
+    }
+
+    $key = Get-AccountBackupKey -Password $Password -Salt $salt -Iterations $iterations
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    try {
+        $aes.KeySize = 256
+        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+        $aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+        $aes.Key = $key
+        $aes.IV = $iv
+        $decryptor = $aes.CreateDecryptor()
+        try {
+            $plainBytes = $decryptor.TransformFinalBlock($cipherBytes, 0, $cipherBytes.Length)
+            return [System.Text.Encoding]::UTF8.GetString($plainBytes)
+        }
+        finally { $decryptor.Dispose() }
+    }
+    catch {
+        throw (New-ToolException -Message 'The backup could not be decrypted.' -Hint 'Check the password. The file may also be damaged.')
+    }
+    finally { $aes.Dispose() }
+}
+
+function ConvertTo-AccountBackupJson {
+    param([Parameter(Mandatory)]$Config)
+    $accounts = @($Config.Accounts | ForEach-Object {
+            $token = [string]$_.token
+            if (-not $token) {
+                $stored = [string](Get-OptionalProperty -InputObject $_ -Name 'storedToken')
+                if ($stored) {
+                    Write-LogWarning "The PAT of '$($_.id)' is locked to this user or machine; it is kept as-is and can only be restored where it was created."
+                    $token = $stored
+                }
+            }
+            [ordered]@{
+                id       = [string]$_.id
+                login    = [string]$_.login
+                token    = $token
+                gitName  = [string]$_.gitName
+                gitEmail = [string]$_.gitEmail
+            }
+        })
+    $document = [ordered]@{
+        version  = 1
+        default  = [string]$Config.Default
+        accounts = @($accounts)
+    }
+    return ($document | ConvertTo-Json -Depth 5)
+}
+
+function New-AccountBackup {
+    param([Parameter(Mandatory)]$Context, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$StepName)
+    $sourcePath = Get-AccountsFilePath
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        throw (New-ToolException -Message "There is no $ACCOUNTS_FILE_NAME yet." -Hint 'Add an account first with aa and at, or run ac.')
+    }
+    if ($Context.Options.DryRun) {
+        Write-LogDryRun "encrypt $sourcePath into $Path with a password"
+        Complete-Step -Context $Context -Name $StepName -Detail "would create an encrypted backup at $Path"
+        return
+    }
+
+    $config = Get-AccountsConfig
+    if (-not $config) {
+        throw (New-ToolException -Message "There is no $ACCOUNTS_FILE_NAME yet." -Hint 'Add an account first with aa and at, or run ac.')
+    }
+    $password = Read-AccountBackupPassword -Prompt 'Backup password (8+ characters)' -Confirm
+    $plainText = ConvertTo-AccountBackupJson -Config $config
+    $protected = Protect-AccountBackupText -PlainText $plainText -Password $password
+    $document = [ordered]@{
+        format     = $ACCOUNTS_BACKUP_FORMAT
+        version    = 1
+        createdAt  = (Get-Date).ToUniversalTime().ToString('o')
+        iterations = $protected.Iterations
+        salt       = $protected.Salt
+        iv         = $protected.Iv
+        ciphertext = $protected.Ciphertext
+    }
+    $json = ($document | ConvertTo-Json -Depth 5) + [Environment]::NewLine
+    $parent = Split-Path -Parent $Path
+    if ($parent -and -not (Test-Path -LiteralPath $parent -PathType Container)) {
+        $null = New-Item -ItemType Directory -Path $parent -Force
+    }
+    $tempPath = "$Path.tmp"
+    [System.IO.File]::WriteAllText($tempPath, $json, [System.Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tempPath -Destination $Path -Force
+    Complete-Step -Context $Context -Name $StepName -Detail "encrypted backup of $(@($config.Accounts).Count) account(s) -> $Path"
+    Write-LogInfo 'Keep the password separate from the backup. Do not commit the backup file.'
+}
+
+function Restore-AccountBackup {
+    param([Parameter(Mandatory)]$Context, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$StepName)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw (New-ToolException -Message "Backup file not found: $Path" -Hint 'Usage: ab restore [path]')
+    }
+    try {
+        $envelope = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    }
+    catch {
+        throw (New-ToolException -Message "The backup file is not readable JSON: $Path" -Hint 'Point ab restore at a file created by ab.')
+    }
+    if ([string](Get-OptionalProperty -InputObject $envelope -Name 'format') -ne $ACCOUNTS_BACKUP_FORMAT) {
+        throw (New-ToolException -Message 'That file is not a gh-tool account backup.' -Hint 'Point ab restore at a file created by ab.')
+    }
+    if ([int](Get-OptionalProperty -InputObject $envelope -Name 'version') -ne 1) {
+        throw (New-ToolException -Message 'That backup uses an unsupported format version.' -Hint 'Update gh-tool and try again.')
+    }
+
+    $accountsPath = Get-AccountsFilePath
+    if ($Context.Options.DryRun) {
+        Write-LogDryRun "decrypt $Path and restore accounts into $accountsPath"
+        Complete-Step -Context $Context -Name $StepName -Detail "would restore $Path into $accountsPath"
+        return
+    }
+    if (Test-Path -LiteralPath $accountsPath -PathType Leaf) {
+        Confirm-DestructiveAction -Options $Context.Options -Description "Replace the accounts in $accountsPath with the backup from $Path?"
+    }
+
+    $password = Read-AccountBackupPassword -Prompt 'Backup password'
+    $plainText = Unprotect-AccountBackupText -Envelope $envelope -Password $password
+    try {
+        $parsed = $plainText | ConvertFrom-Json
+    }
+    catch {
+        throw (New-ToolException -Message 'The decrypted backup is not valid JSON.' -Hint 'The backup file may be damaged.')
+    }
+    if ($null -eq $parsed) {
+        throw (New-ToolException -Message 'The backup is empty.' -Hint 'The backup file may be damaged.')
+    }
+
+    $entries = @(Get-OptionalProperty -InputObject $parsed -Name 'accounts' | Where-Object { $null -ne $_ } | ForEach-Object { ConvertTo-AccountEntry -Entry $_ })
+    $defaultId = [string](Get-OptionalProperty -InputObject $parsed -Name 'default')
+    if ($defaultId -and -not (@($entries | Where-Object { $_.id -eq $defaultId }).Count -gt 0)) {
+        Write-LogWarning "The backup's active account '$defaultId' is not in the backup; no account will be active."
+        $defaultId = ''
+    }
+    $restored = [pscustomobject]@{
+        Path     = $accountsPath
+        Default  = $defaultId
+        Accounts = [object[]]$entries
+    }
+    $null = Save-AccountsConfig -Config $restored
+    Complete-Step -Context $Context -Name $StepName -Detail "restored $($entries.Count) account(s) -> $accountsPath"
+}
+
+function Invoke-QuickAccountBackup {
+    param([Parameter(Mandatory)]$Context)
+    $stepName = 'Account backup'
+    Enter-Step -Report $Context.Report -Name $stepName
+    $values = @($Context.Options.Values | Where-Object { $_ })
+    $subcommand = 'create'
+    $pathArgument = ''
+    if ($values.Count -gt 0) {
+        $first = ([string]$values[0]).ToLowerInvariant()
+        if ($first -eq 'restore') {
+            $subcommand = 'restore'
+            if ($values.Count -gt 1) { $pathArgument = [string]$values[1] }
+        }
+        elseif ($first -in @('create', 'backup')) {
+            $subcommand = 'create'
+            if ($values.Count -gt 1) { $pathArgument = [string]$values[1] }
+        }
+        else {
+            $subcommand = 'create'
+            $pathArgument = [string]$values[0]
+        }
+    }
+
+    $path = Resolve-AccountBackupPath -Path $pathArgument
+    if ($subcommand -eq 'restore') {
+        Restore-AccountBackup -Context $Context -Path $path -StepName $stepName
+    }
+    else {
+        New-AccountBackup -Context $Context -Path $path -StepName $stepName
+    }
+}
+
+# ---- module: 27-hooks.ps1 ----
+# ----------------------------------------------------------------------------
+# hk: install, remove, or inspect the git pre-commit secret-scan hook
+# ----------------------------------------------------------------------------
+# The hook runs `gh-tool.ps1 sc` before every commit, so secrets are blocked even
+# when someone commits with plain git instead of gh-tool. It is written in POSIX sh
+# because Git for Windows runs hooks through its bundled shell.
+$SECRET_HOOK_MARKER = '# gh-tool-secret-scan-hook'
+$SECRET_HOOK_BACKUP_SUFFIX = '.before-gh-tool'
+
+function ConvertTo-ShSingleQuoted {
+    param([Parameter(Mandatory)][string]$Text)
+    return "'" + $Text.Replace("'", "'\''") + "'"
+}
+
+function Get-RepositoryHooksDirectory {
+    param([Parameter(Mandatory)]$Context)
+    $root = $Context.Repository.Root
+    $result = Invoke-GitCommand -Arguments @('rev-parse', '--git-path', 'hooks') -WorkingDirectory $root
+    $value = [string](@($result.Output) | Select-Object -First 1)
+    if (-not $value) {
+        throw (New-ToolException -Message 'The git hooks folder could not be located.' -Hint 'Run this inside a git repository.')
+    }
+    if (-not [System.IO.Path]::IsPathRooted($value)) { $value = Join-Path $root $value }
+    return [System.IO.Path]::GetFullPath($value)
+}
+
+function Get-SecretHookState {
+    param([Parameter(Mandatory)][string]$HookPath)
+    if (-not (Test-Path -LiteralPath $HookPath -PathType Leaf)) { return 'missing' }
+    $text = [System.IO.File]::ReadAllText($HookPath)
+    if ($text.Contains($SECRET_HOOK_MARKER)) { return 'managed' }
+    return 'foreign'
+}
+
+function New-SecretHookScript {
+    $toolPath = ([string]$script:ToolEntryPath) -replace '\\', '/'
+    $lines = @(
+        '#!/bin/sh',
+        $SECRET_HOOK_MARKER,
+        '# Installed by gh-tool (hk). Runs the secret scan on staged changes.',
+        '# Remove with: gh-tool.ps1 hk remove',
+        ('TOOL=' + (ConvertTo-ShSingleQuoted -Text $toolPath)),
+        'if [ ! -f "$TOOL" ]; then exit 0; fi',
+        'if command -v pwsh >/dev/null 2>&1; then',
+        '  POWERSHELL=pwsh',
+        'elif command -v powershell >/dev/null 2>&1; then',
+        '  POWERSHELL=powershell',
+        'else',
+        '  echo "gh-tool secret scan skipped: PowerShell was not found" >&2',
+        '  exit 0',
+        'fi',
+        'OUTPUT=$(GH_TOOL_NO_UPDATE_CHECK=1 GH_TOOL_NO_LAUNCHER_PROMPT=1 "$POWERSHELL" -NoProfile -ExecutionPolicy Bypass -File "$TOOL" sc 2>&1)',
+        'STATUS=$?',
+        'if [ "$STATUS" -ne 0 ]; then',
+        '  printf "%s\n" "$OUTPUT" >&2',
+        '  echo "Commit blocked by the gh-tool secret scan. Remove the secret, or bypass once with: git commit --no-verify" >&2',
+        'fi',
+        'exit "$STATUS"'
+    )
+    return (($lines -join "`n") + "`n")
+}
+
+function Invoke-QuickHooks {
+    param([Parameter(Mandatory)]$Context)
+    $stepName = 'Secret-scan hook'
+    Enter-Step -Report $Context.Report -Name $stepName
+    $values = @($Context.Options.Values | Where-Object { $_ })
+    $subcommand = if ($values.Count -gt 0) { ([string]$values[0]).ToLowerInvariant() } else { 'status' }
+    $hooksDirectory = Get-RepositoryHooksDirectory -Context $Context
+    $hookPath = Join-Path $hooksDirectory 'pre-commit'
+    $backupPath = $hookPath + $SECRET_HOOK_BACKUP_SUFFIX
+    $state = Get-SecretHookState -HookPath $hookPath
+
+    switch ($subcommand) {
+        { $_ -in @('status', 'show', 'list') } {
+            $stateText = switch ($state) {
+                'managed' { 'installed (runs the secret scan before every commit)' }
+                'foreign' { 'not installed by gh-tool (another pre-commit hook exists)' }
+                default { 'not installed' }
+            }
+            Write-Host ''
+            Write-Host '  Secret-scan pre-commit hook' -ForegroundColor Cyan
+            Write-Host ("  Path    {0}" -f $hookPath)
+            Write-Host ("  State   {0}" -f $stateText)
+            Write-Host ''
+            Write-Host '  Install with: hk install     Remove with: hk remove' -ForegroundColor DarkGray
+            $Context.Report.Quiet = $true
+        }
+        'install' {
+            if ($Context.Options.DryRun) {
+                Write-LogDryRun "write $hookPath"
+                if ($state -eq 'foreign') { Write-LogDryRun "back up the existing hook to $backupPath" }
+                Complete-Step -Context $Context -Name $stepName -Detail 'would install the pre-commit secret-scan hook'
+                return
+            }
+            if (-not (Test-Path -LiteralPath $hooksDirectory -PathType Container)) {
+                $null = New-Item -ItemType Directory -Path $hooksDirectory -Force
+            }
+            if ($state -eq 'foreign') {
+                if (-not $Context.Options.Yes) {
+                    throw (New-ToolException -Message "A pre-commit hook already exists at $hookPath and was not installed by gh-tool." -Hint 'Run hk install --yes to back it up and replace it, or merge it by hand.')
+                }
+                Copy-Item -LiteralPath $hookPath -Destination $backupPath -Force
+                Write-LogWarning "Existing pre-commit hook backed up to $backupPath"
+            }
+            $content = New-SecretHookScript
+            [System.IO.File]::WriteAllText($hookPath, $content, [System.Text.UTF8Encoding]::new($false))
+            if (Get-Command chmod -ErrorAction SilentlyContinue) {
+                try { & chmod +x $hookPath 2>$null } catch { }
+            }
+            Complete-Step -Context $Context -Name $stepName -Detail "installed $hookPath"
+            Write-LogInfo 'Commits now run the secret scan even outside gh-tool. Bypass once with: git commit --no-verify'
+        }
+        'remove' {
+            if ($state -eq 'missing') {
+                Complete-Step -Context $Context -Name $stepName -Detail 'no hook installed'
+                return
+            }
+            if ($state -eq 'foreign') {
+                throw (New-ToolException -Message "The pre-commit hook at $hookPath was not installed by gh-tool, so it was not removed." -Hint 'Delete or edit it by hand.')
+            }
+            if ($Context.Options.DryRun) {
+                Write-LogDryRun "remove $hookPath"
+                if (Test-Path -LiteralPath $backupPath -PathType Leaf) { Write-LogDryRun "restore $backupPath" }
+                Complete-Step -Context $Context -Name $stepName -Detail 'would remove the pre-commit secret-scan hook'
+                return
+            }
+            Remove-Item -LiteralPath $hookPath -Force
+            if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
+                Move-Item -LiteralPath $backupPath -Destination $hookPath -Force
+                Write-LogInfo "Restored the earlier pre-commit hook from $backupPath"
+            }
+            Complete-Step -Context $Context -Name $stepName -Detail "removed $hookPath"
+        }
+        default {
+            throw (New-ToolException -Message "Unknown hooks command '$subcommand'." -Hint 'Usage: hk [status|install|remove]')
+        }
     }
 }
 

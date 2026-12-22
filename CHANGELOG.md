@@ -2,6 +2,21 @@
 
 ---
 
+## [ v0.1.0c ]
+
+**⬩ whats new**
+
+- add encrypted account backup and secret-scan hook
+- add ab to create and restore a password-encrypted backup of all accounts
+- add hk to install, check, and remove a pre-commit hook that runs the secret scan for plain git commits
+- keep the backup file out of the update cleanup list
+
+**⬩ test**
+
+- cover account backup roundtrip and hook install/remove
+
+---
+
 ## [ v0.0.4c ]
 
 **⬩ whats new**

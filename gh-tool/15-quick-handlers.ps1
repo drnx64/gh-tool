@@ -875,6 +875,7 @@ function Test-LauncherInstalled {
 function Request-LauncherInstall {
     param([string]$PlannedAction)
     if ($PlannedAction -eq 'ins') { return }
+    if ($env:GH_TOOL_NO_LAUNCHER_PROMPT -eq '1') { return }
     if (-not (Test-CanPromptUser)) { return }
     if ((Get-ToolSetting -Name 'launcherOffered') -eq 'yes') { return }
 

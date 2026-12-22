@@ -180,6 +180,7 @@ $SECRET_PLACEHOLDER_PATTERN = '(?i)example|your|xxxx|changeme|placeholder|sample
 $SECRET_PATH_RULES = @(
     @{ Name = 'environment file';   Pattern = '(^|/)\.env(\.[^/]+)?$'; Exempt = '\.(example|sample|template|dist)$' }
     @{ Name = 'gh-tool account file'; Pattern = '(^|/)gh-accounts\.json$'; Exempt = $null }
+    @{ Name = 'gh-tool account backup'; Pattern = '(^|/)gh-accounts\.backup\.json$'; Exempt = $null }
     @{ Name = 'private key file';   Pattern = '(^|/)(id_rsa|id_ed25519|id_ecdsa)$|\.(pem|pfx|p12|key)$'; Exempt = $null }
 )
 
