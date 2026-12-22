@@ -47,9 +47,10 @@ function Invoke-ToolAt {
     param(
         [Parameter(Mandatory)][string]$ScriptPath,
         [Parameter(Mandatory)][string[]]$Arguments,
-        [hashtable]$Environment = @{}
+        [hashtable]$Environment = @{},
+        [string]$WorkDirectory = $workRepository
     )
-    Push-Location $workRepository
+    Push-Location $WorkDirectory
     $saved = @{}
     try {
         foreach ($key in $Environment.Keys) {
@@ -271,10 +272,11 @@ try {
     Test-Case 'up reports a newer version without replacing files' {
         $updateFile = Join-Path $workspace 'up-check-constants.txt'
         Set-Content -LiteralPath $updateFile -Value "`$TOOL_VERSION = '9.9.9'" -Encoding UTF8
+        $before = [System.IO.File]::ReadAllText($ToolPath)
         $result = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('up') -Environment @{ GH_TOOL_UPDATE_FILE = $updateFile }
         Assert-Succeeds $result
         Assert-True ($result.Text -match '9\.9\.9') 'up did not report the newer version'
-        Assert-True ([System.IO.File]::ReadAllText($ToolPath) -match "TOOL_VERSION = '2\.2\.0'") 'up without --apply changed the tool files'
+        Assert-True ([System.IO.File]::ReadAllText($ToolPath) -eq $before) 'up without --apply changed the tool files'
     }
     Test-Case 'skill lists, installs, and reports paths in a temporary agent home' {
         $skillHome = Join-Path $workspace 'skill-home'
@@ -345,9 +347,10 @@ try {
             GH_TOOL_SKILL_HOME     = $skillHome
         }
         $updateToolScript = Join-Path $updateToolDir 'gh-tool.ps1'
+        $beforeDryRun = [System.IO.File]::ReadAllText($updateToolScript)
         $dryRun = Invoke-ToolAt -ScriptPath $updateToolScript -Arguments @('up', '--apply', '--dry-run') -Environment $envMap
         Assert-Succeeds $dryRun
-        Assert-True ([System.IO.File]::ReadAllText($updateToolScript) -match "TOOL_VERSION = '2\.2\.0'") 'dry run changed the tool files'
+        Assert-True ([System.IO.File]::ReadAllText($updateToolScript) -eq $beforeDryRun) 'dry run changed the tool files'
 
         $apply = Invoke-ToolAt -ScriptPath $updateToolScript -Arguments @('up', '--apply') -Environment $envMap
         Assert-Succeeds $apply
@@ -360,6 +363,15 @@ try {
         Assert-True ($patchedSkill.Contains($updateToolScript)) 'SKILL.md was not re-patched'
         $refreshedSkill = [System.IO.File]::ReadAllText($installedSkill)
         Assert-True ($refreshedSkill.Contains($updateToolScript)) 'installed skill copy was not refreshed'
+    }
+    Test-Case 'in dry-run plans a new project' {
+        $newProjectDir = Join-Path $workspace 'new-project'
+        New-Item -ItemType Directory -Path $newProjectDir | Out-Null
+        $r = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('in', 'demo-project', 'node', '--dry-run') -WorkDirectory $newProjectDir
+        Assert-Succeeds $r
+        Assert-True ($r.Text -match 'demo-project') 'project name missing from the plan'
+        Assert-True ($r.Text -match 'node') 'gitignore template missing from the plan'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $newProjectDir '.git'))) 'dry run initialized a repository'
     }
     Test-Case 'multi-repo runs a read-only verb' {
         Push-Location $workspace

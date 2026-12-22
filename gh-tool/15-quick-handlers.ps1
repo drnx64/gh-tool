@@ -670,12 +670,26 @@ function Invoke-QuickInit {
     Enter-Step -Report $report -Name $stepName
 
     $values = @($options.Values)
-    $rawName = if ($values.Count -gt 0) { [string]$values[0] } else { Split-Path -Leaf (Get-Location).ProviderPath }
+    $folderName = Split-Path -Leaf (Get-Location).ProviderPath
+    $useWizard = ($values.Count -eq 0) -and (Test-CanPromptUser) -and (-not $options.DryRun) -and (-not $options.Yes)
+    $wizard = $null
+    if ($useWizard) {
+        $wizard = Invoke-InitWizard -DefaultName $folderName -DefaultDescription ([string]$options.RepoDescription) -DefaultPublic ([bool]$options.RepoPublic)
+        if ($null -eq $wizard) {
+            Write-LogWarning 'Cancelled. Nothing was created.'
+            Complete-Step -Context $Context -Name $stepName -Detail 'cancelled'
+            return
+        }
+    }
+
+    $rawName = if ($wizard) { $wizard.Name } elseif ($values.Count -gt 0) { [string]$values[0] } else { $folderName }
     $name = ($rawName -replace '[^A-Za-z0-9._-]+', '-').Trim('-')
     if (-not $name -or $name.Length -gt 100) {
         throw (New-ToolException -Message "'$rawName' cannot be used as a repository name." -Hint 'Usage: in my-project   (letters, digits, ., _, -)')
     }
-    $templateNames = @('base') + @(Get-IgnoreRulesForTemplates -Names @($values | Select-Object -Skip 1) | Where-Object { $_ -ne 'base' })
+    $requestedTemplates = if ($wizard) { @($wizard.Templates) } else { @($values | Select-Object -Skip 1) }
+    $templateNames = @('base') + @(Get-IgnoreRulesForTemplates -Names $requestedTemplates | Where-Object { $_ -ne 'base' })
+    $description = if ($wizard) { [string]$wizard.Description } else { [string]$options.RepoDescription }
 
     $workDirectory = [System.IO.Path]::GetFullPath((Get-Location).ProviderPath)
     $existingRoot = $Context.Repository.Root
@@ -689,7 +703,7 @@ function Invoke-QuickInit {
         }
     }
 
-    $visibility = if ($options.RepoPublic) { 'public' } else { 'private' }
+    $visibility = if ($wizard) { $wizard.Visibility } elseif ($options.RepoPublic) { 'public' } else { 'private' }
     if ($options.DryRun) {
         if (-not $existingRoot) { Write-LogDryRun 'git init (branch main)' }
         Write-LogDryRun "write README.md and .gitignore ($($templateNames -join ', ')) if missing"
@@ -711,7 +725,7 @@ function Invoke-QuickInit {
     }
     else {
         $body = @{ name = $name; private = ($visibility -eq 'private'); auto_init = $false }
-        if ($options.RepoDescription) { $body.description = [string]$options.RepoDescription }
+        if ($description) { $body.description = $description }
         $created = Invoke-GitHubMutation -Context $Context -Method 'Post' -Endpoint 'user/repos' -Body $body -Operation 'Creating the repository'
     }
     $cloneUrl = [string]$created.clone_url
@@ -726,7 +740,7 @@ function Invoke-QuickInit {
     $readmePath = Join-Path $workDirectory 'README.md'
     if (-not (Get-ChildItem -LiteralPath $workDirectory -Filter 'README*' -File -ErrorAction SilentlyContinue)) {
         $readmeText = "# $name`n"
-        if ($options.RepoDescription) { $readmeText += "`n$($options.RepoDescription)`n" }
+        if ($description) { $readmeText += "`n$description`n" }
         [System.IO.File]::WriteAllText($readmePath, $readmeText, [System.Text.UTF8Encoding]::new($false))
     }
     $null = Add-GitIgnoreRules -Root $workDirectory -TemplateNames $templateNames

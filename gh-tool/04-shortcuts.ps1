@@ -269,7 +269,7 @@ $SHORTCUTS = @(
         return (New-ActionParameters 'rerun' $Words)
     }
 
-    New-ShortcutEntry 'in' 'Repositories' 'in [name] [template]' 'git init + GitHub repo + origin + first commit + push (--public)' {
+    New-ShortcutEntry 'in' 'Repositories' 'in [name] [template]' 'new project: setup wizard when run alone, then git init + GitHub repo + origin + first commit + push (--public, --yes skips prompts)' {
         param($Words)
         return (New-ActionParameters 'init' $Words)
     }

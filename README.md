@@ -471,6 +471,7 @@ Version rules used by `vc`:
 
 ```powershell
 .\gh-tool.ps1 rp 30                      # list your repositories
+.\gh-tool.ps1 in                        # new project wizard (name, visibility, ignore templates)
 .\gh-tool.ps1 in my-project --public     # create GitHub repo + first commit + push
 .\gh-tool.ps1 cn owner/repo              # clone a repository
 .\gh-tool.ps1 fk owner/repo              # fork a repository

@@ -2,6 +2,21 @@
 
 ---
 
+## [ v0.0.4c ]
+
+**⬩ whats new**
+
+- add new project wizard
+- run in with no name for a guided setup of name, description, visibility, and gitignore templates
+- show a summary and ask to confirm before creating anything
+- skip the prompts with --yes or when input is not interactive
+
+**⬩ test**
+
+- cover in dry-run planning
+
+---
+
 ## [ v0.0.3d ]
 
 **⬩ whats new**

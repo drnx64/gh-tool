@@ -18,7 +18,7 @@ If the script and this skill disagree, trust the script (see its `h` cheat sheet
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
 
-**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.2.0 or newer, modular)
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.3.0 or newer, modular)
 
 **Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
 
@@ -222,7 +222,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 
 | Verb | What it does |
 |---|---|
-| `in [name] [template]` | `git init` + GitHub repo + origin + first commit + push. `--public` for public (private by default). |
+| `in [name] [template]` | `git init` + GitHub repo + origin + first commit + push. `--public` for public (private by default). Run `in` alone for a short wizard (name, description, visibility, ignore templates); `--yes` skips the prompts. |
 | `cn <owner/repo> [folder]` | Clone with the selected account. |
 | `fk [owner/repo]` | Fork a repository (defaults to this one). |
 | `rp [count]` | List your repositories, most recently updated first. |

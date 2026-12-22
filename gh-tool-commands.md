@@ -107,7 +107,7 @@ The commit type (feat, fix, docs...) is guessed from your words and the changed 
 
 | Command | What it does |
 |---|---|
-| `in [name] [template]` | Create a repo: `git init`, GitHub repo, origin, first commit, push. Private by default, `--public` for public. |
+| `in [name] [template]` | Create a repo: `git init`, GitHub repo, origin, first commit, push. Private by default, `--public` for public. Run `in` with no name for a short wizard (name, description, visibility, ignore templates); `--yes` skips the prompts. |
 | `cn <owner/repo> [folder]` | Clone using the selected account. |
 | `fk [owner/repo]` | Fork a repository (defaults to this one). |
 | `rp [count]` | List your repositories, most recently updated first. |
@@ -190,13 +190,22 @@ Which account is used, in order: `--account` for this run, the account pinned to
 | Merge the pull request when green | `wt` then `mg` |
 | Undo my last commit | `un` |
 | Throw away changes to a file | `rs index.html` |
-| Start a new repo from this folder | `in my-project node` |
+| Start a new repo from this folder | `in` (wizard) or `in my-project node` |
 | Act as my other account once | `c fix typo --account drnx64` |
 | Preview without changing anything | add `--dry-run` |
 
 ## Old long commands still work
 
 The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kept so old habits and notes keep working. You do not need them.
+
+---
+
+## Added in 2.3.0
+
+| Verb | What it does |
+|---|---|
+| `in` (no name) | Start a short new-project wizard: repository name, description, private/public, and `.gitignore` templates, with a summary to confirm. `--yes` skips the prompts. |
+| `in <name> [templates]` | Still works as before for scripts and agents: no prompts, private by default, `--public` for public. |
 
 ---
 
