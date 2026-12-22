@@ -412,6 +412,26 @@ try {
         Assert-Succeeds $removed
         Assert-True (-not (Test-Path -LiteralPath $hookPath)) 'hook was not removed'
     }
+    Test-Case 'gw creates, lists, and removes a worktree beside the repository' {
+        $envMap = @{ GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
+        $worktreePath = Join-Path $workspace 'work-worktrees\feature-wt'
+        $dryRun = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'add', 'feature-wt', '--dry-run') -Environment $envMap
+        Assert-Succeeds $dryRun
+        Assert-True ($dryRun.Text -match 'work-worktrees') 'dry run did not show the default worktree path'
+        Assert-True (-not (Test-Path -LiteralPath $worktreePath)) 'dry run created the worktree'
+
+        $added = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'feature-wt') -Environment $envMap
+        Assert-Succeeds $added
+        Assert-True (Test-Path -LiteralPath (Join-Path $worktreePath '.git')) 'worktree was not created at the default path'
+
+        $listed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'list') -Environment $envMap
+        Assert-Succeeds $listed
+        Assert-True ($listed.Text -match 'feature-wt') 'worktree missing from the list'
+
+        $removed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'remove', 'feature-wt') -Environment $envMap
+        Assert-Succeeds $removed
+        Assert-True (-not (Test-Path -LiteralPath $worktreePath)) 'worktree folder was not removed'
+    }
     Test-Case 'multi-repo runs a read-only verb' {
         Push-Location $workspace
         try {

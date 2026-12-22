@@ -64,6 +64,7 @@ The commit type (feat, fix, docs...) is guessed from your words and the changed 
 | `bl` | List local branches with last commit and upstream state. |
 | `bd <name>` | Delete a branch locally and on the remote. Asks first. |
 | `cl` | Delete local branches that are merged or whose remote is gone. |
+| `gw [add <branch> [--from <ref>]\|remove <branch\|path> [--force]\|prune\|list]` | Git worktrees. `gw add <branch>` (or just `gw <branch>`) creates a worktree at `<repo-parent>\<repo>-worktrees\<branch>`, creating the branch from `--from` (default HEAD) if needed. `gw` lists them, `gw remove` deletes one (dirty worktrees need `--force`), `gw prune` clears stale records. |
 
 ## History and undo
 
@@ -199,6 +200,17 @@ Which account is used, in order: `--account` for this run, the account pinned to
 ## Old long commands still work
 
 The long flags (`--message`, `--all`, `--pr`, `-Message`, `-Status` ...) are kept so old habits and notes keep working. You do not need them.
+
+---
+
+## Added in 2.5.0
+
+| Verb | What it does |
+|---|---|
+| `gw [list]` | List git worktrees with branch and path. |
+| `gw add <branch> [--from <ref>]` (or `gw <branch>`) | Create a worktree at `<repo-parent>\<repo>-worktrees\<branch>`, creating the branch from `--from` (default `HEAD`) if it does not exist. |
+| `gw remove <branch\|path> [--force]` | Remove a linked worktree. Dirty worktrees need `--force` (asks first unless `--yes`). |
+| `gw prune` | Clear stale worktree records. |
 
 ---
 

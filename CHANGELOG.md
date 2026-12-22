@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.1.1d ]
+
+**⬩ whats new**
+
+- add git worktree commands
+- add gw to list, add, remove, and prune git worktrees
+- store new worktrees under repo-parent repo-worktrees branch by default
+- create the branch from --from or head when missing
+- refuse to remove dirty worktrees unless --force
+
+**⬩ test**
+
+- cover gw dry run, add, list, and remove
+
+---
+
 ## [ v0.1.0c ]
 
 **⬩ whats new**

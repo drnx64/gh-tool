@@ -132,6 +132,10 @@ $SHORTCUTS = @(
         return (New-ActionParameters 'conflicts' $Words)
     }
 
+    New-ShortcutEntry 'gw' 'Branches' 'gw [add <branch> [--from <ref>] | remove <branch|path> [--force] | prune | list]' 'git worktrees under <repo>-worktrees next to the repository' {
+        param($Words)
+        return (New-ActionParameters 'worktree' $Words)
+    }
     New-ShortcutEntry 'br' 'Branches' 'br <name>' 'switch to a branch, creating it if missing (br - goes back)' {
         param($Words)
         $name = Get-RequiredWord $Words 0 'br <branch>'

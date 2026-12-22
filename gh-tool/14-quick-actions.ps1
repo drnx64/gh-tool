@@ -19,6 +19,7 @@ $QUICK_ACTIONS = [ordered]@{
     pin        = @{ Handler = 'Invoke-QuickPin';         Scope = 'local';   NeedsApi = $false; Quiet = $false }
     scan       = @{ Handler = 'Invoke-QuickScan';        Scope = 'local';   NeedsApi = $false; Quiet = $false }
     hooks      = @{ Handler = 'Invoke-QuickHooks';       Scope = 'local';   NeedsApi = $false; Quiet = $false }
+    worktree   = @{ Handler = 'Invoke-QuickWorktree';    Scope = 'local';   NeedsApi = $false; Quiet = $false }
     conflicts  = @{ Handler = 'Invoke-QuickConflicts';   Scope = 'local';   NeedsApi = $false; Quiet = $false }
     branches   = @{ Handler = 'Invoke-QuickBranches';    Scope = 'local';   NeedsApi = $false; Quiet = $true }
     delbranch  = @{ Handler = 'Invoke-QuickDeleteBranch'; Scope = 'local';  NeedsApi = $false; Quiet = $false }

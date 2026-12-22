@@ -435,6 +435,11 @@ Version rules used by `vc`:
 .\gh-tool.ps1 ck main                    # check out an existing branch/tag/commit
 .\gh-tool.ps1 bd old-feature             # delete a branch locally and remotely
 .\gh-tool.ps1 cl                         # clean up merged local branches
+.\gh-tool.ps1 gw feature-a               # worktree for feature-a beside this repo
+.\gh-tool.ps1 gw add feature-b --from main  # same, starting from main
+.\gh-tool.ps1 gw                         # list worktrees
+.\gh-tool.ps1 gw remove feature-a        # remove a worktree (dirty needs --force)
+.\gh-tool.ps1 gw prune                   # clear stale worktree records
 .\gh-tool.ps1 sy                         # fetch and fast-forward current branch
 .\gh-tool.ps1 pl                         # pull with rebase and autostash
 .\gh-tool.ps1 rb main                    # rebase onto main
@@ -506,7 +511,7 @@ Version rules used by `vc`:
 .\gh-tool.ps1 skill path                 # print the source SKILL.md path
 ```
 
-Local-only commands (no token needed): `h`, `ver`, `st`, `lo`, `df`, `cm`, `un`, `oo`, `ss`, `sp`, `sl`, `us`, `rs`, `br`, `ck`, `bl`, `sc`, `vc --no-push`, `dr`, and similar read/local verbs.
+Local-only commands (no token needed): `h`, `ver`, `st`, `lo`, `df`, `cm`, `un`, `oo`, `ss`, `sp`, `sl`, `us`, `rs`, `br`, `ck`, `bl`, `gw`, `sc`, `hk`, `vc --no-push`, `dr`, and similar read/local verbs.
 
 Commands that contact GitHub (need a token): `c`, `sh`, `pr`, `mg`, `pv`, `wt`, `is`, `il`, `wf`, `rn`, `tg`, `rel`, `bp`, `rp`, `in`, `cn`, `fk`, `vs`, `ac`/`av` etc.
 

@@ -18,7 +18,7 @@ If the script and this skill disagree, trust the script (see its `h` cheat sheet
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
 
-**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.4.0 or newer, modular)
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.5.0 or newer, modular)
 
 **Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
 
@@ -40,7 +40,7 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 **Health check:** if anything behaves oddly (missing token, wrong account, launcher, git too old), run `dr`. It checks PowerShell, git, modules, accounts, PAT storage, the GitHub API, the launcher and the current repository, and prints what to fix.
 
-**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog), `24-skill` (`skill` list/install/path), `25-init-wizard` (`in` prompts), `26-accounts-backup` (`ab`), `27-hooks` (`hk`). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
+**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog), `24-skill` (`skill` list/install/path), `25-init-wizard` (`in` prompts), `26-accounts-backup` (`ab`), `27-hooks` (`hk`), `28-worktrees` (`gw`). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
 
 **First run of the tool itself (the `g` launcher offer):**
 
@@ -119,7 +119,7 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 - **Covered by the standing instruction (no need to ask each time):** every read-only look (`st`, `lo`, `df`, `bl`, `sl`, `cf`, `sc`, `pv`, `wf`, `il`, `rp`, `ver`, `cfg` with no value, `h`, `dr`, `oo list`, `mr`, `sk` with no name, `up`), staging the files for your task, committing, and pushing without force to the current or a new branch, after you reviewed status and diff. That is `c`, `cm`, `br`, `ck`, `ss`, `sp`, `us`, `sy`, `pl`.
 - **Use only when the user's request calls for it:** `pr`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`, `skill install`.
 - **Needs explicit approval each time:** `sh` (arms auto-merge), `mg` (merges and deletes the branch), `--auto-merge`, `-f` / `--force`, `am`, `rs` and any `--yes`, `bd`, `cl`, `rd`, `vs` (changes visibility), `pg`, `--allow-secrets`, `--allow-large`, `--skip-checks`, `bp` (pushes, tags and publishes a release), `up --apply`, `setup.ps1 -Update`, `setup.ps1 -Uninstall`, `--amend` of a pushed commit, and anything else listed under Part 3.5. The script's own confirmation does not replace the user's approval.
-- **Never, unless the user asks:** `at` (prompts for a PAT), `ar`, `an`, `au`, `aa`, `ae`, `ab`, `ap` (changes which identity acts), `ins`, `hk install`, `hk remove`, `cfg <key> <value>`.
+- **Never, unless the user asks:** `at` (prompts for a PAT), `ar`, `an`, `au`, `aa`, `ae`, `ab`, `ap` (changes which identity acts), `ins`, `hk install`, `hk remove`, `gw remove`, `gw remove --force`, `cfg <key> <value>`.
 
 ### 7. Accounts and secrets
 
@@ -179,6 +179,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `bl` | List local branches with last commit and upstream state. |
 | `bd <name>` | Delete a branch locally and on the remote. Asks first. |
 | `cl` | Delete local branches that are merged or whose upstream is gone. |
+| `gw [add <branch> [--from <ref>] \| remove <branch\|path> [--force] \| prune \| list]` | Worktrees for parallel branches, stored at `<repo-parent>\<repo>-worktrees\<branch>` by default. `gw` lists them; `gw <branch>` adds one; `gw remove` refuses dirty worktrees unless `--force`. |
 
 ### History and undo
 
