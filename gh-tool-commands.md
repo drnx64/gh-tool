@@ -39,7 +39,7 @@ Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned commit: short, plain title from the subject; details in body sections; auto `vX.Y.Z[letter]`, lowercase body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
+| `vc <subject> [section: item; ...]` | Versioned commit: short, plain title from the subject; details in body sections; point-based auto `vX.Y.Z[letter]` (minor at 10 accumulated points, hotfix letters `a`-`g`), lowercase body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, `.gh-tool-version.json` point state, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
 
 The commit type (feat, fix, docs...) is guessed from your words and the changed files:
 `sh fix login bug` becomes `fix: login bug`.

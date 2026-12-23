@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.1.2d ]
+
+**⬩ why**
+
+- small changes jumped minor versions and skipped patches; points now accumulate toward a 10-point minor threshold while hotfixes use musical-note letters a-g.
+
+**⬩ test**
+
+- pwsh -noprofile -executionpolicy bypass -file .\tests\invoke-ghtooltests.ps1 (26 passed, 0 failed)
+
+---
+
 ## [ v0.1.2c ]
 
 **⬩ whats new**

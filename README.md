@@ -417,13 +417,22 @@ Hotfix letter version (`v1.2.10` -> `v1.2.10a` -> `v1.2.10b`):
 .\gh-tool.ps1 vc "hotfix: fix clipped total column" "hotfix: total was cut off on narrow screens" --no-push
 ```
 
-Version rules used by `vc`:
+Version rules used by `vc` (point-based, so small changes do not skip `Z`):
 
 - `vX.Y.Z[letter]`
-- **X (major):** huge milestones (>50 features + bug fixes), breaking changes, or major rewrites
-- **Y (minor):** features / `whats new` items; resets Z to 0 and drops any letter
-- **Z (patch):** normal fixes and small changes; increments one by one (`9 -> 10 -> 11`, never skips tens) and drops any letter
-- **letter (hotfix):** quick follow-up fixes on the same version (`a` -> `b` -> ... -> `z`); after `z`, the next hotfix goes to the next patch
+- Each section item earns points from its category range (short items 1-3 words take the minimum, 4-7 words the midpoint, 8+ words the maximum):
+  - `whats new`: 4.0 - 8.0 points
+  - `perf`, `ui`: 1.0 - 3.0 points
+  - `refactor`: 1.0 - 2.0 points
+  - `bug fixes`, `deps`: 0.5 - 1.0 points
+  - `test`: 0.25 - 0.5 points
+  - `breaking`, `why`, `known issues`, `next`: metadata only (`breaking` triggers a major bump)
+- Points accumulate in `.gh-tool-version.json` across releases since the last minor/major bump.
+- **X (major):** breaking changes, major rewrites, or >50 features + bug fixes; resets Y, Z and the letter.
+- **Y (minor):** only when accumulated points reach **10.0**; the remainder carries over and Z resets to 0.
+- **Z (patch):** any normal release below the 10.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens) and drops any letter.
+- **letter (hotfix):** quick follow-up fixes use only musical-note letters `a` through `g` (`a` = 0.01 ... `g` = 0.07 points); after `g` (or a legacy higher letter), the next hotfix goes to the next patch.
+- The point state is committed with `CHANGELOG.md`; if the latest version changes outside `vc`, accumulation resets.
 - Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
 
 ### Branches and history

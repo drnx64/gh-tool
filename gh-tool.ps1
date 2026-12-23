@@ -7503,10 +7503,24 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 # Sections: breaking, whats new, bug fixes, refactor, perf, ui, deps, why,
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
-# CHANGELOG.md or commit history: breaking or "major rewrite" bumps X, a
-# feature or "whats new" bumps Y, hotfix/micro-fix bumps the letter suffix
-# (a -> b -> ... -> z), everything else bumps Z. Everything generated is lowercase.
+# CHANGELOG.md or commit history. Every category adds points (see ranges below)
+# toward a minor release threshold of 10 points. Below the threshold the patch
+# number Z increments (never skipping Z), and hotfix/micro-fix bumps a musical
+# note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
+$VERSIONED_MINOR_THRESHOLD = 10.0
+$VERSIONED_LETTERS = @('a', 'b', 'c', 'd', 'e', 'f', 'g')
+$VERSIONED_LETTER_POINTS = @{ a = 0.01; b = 0.02; c = 0.03; d = 0.04; e = 0.05; f = 0.06; g = 0.07 }
+$VERSIONED_POINT_RANGES = [ordered]@{
+    'whats new' = @(4.0, 8.0)
+    'ui'        = @(1.0, 3.0)
+    'perf'      = @(1.0, 3.0)
+    'refactor'  = @(1.0, 2.0)
+    'bug fixes' = @(0.5, 1.0)
+    'deps'      = @(0.5, 1.0)
+    'test'      = @(0.25, 0.5)
+}
+$VERSIONED_STATE_FILE_NAME = '.gh-tool-version.json'
 $VERSIONED_SECTION_ALIASES = @{
     'breaking'         = 'breaking'
     'breaking change'  = 'breaking'
@@ -7635,6 +7649,77 @@ function Get-VersionedSectionCount {
     $count = 0
     foreach ($name in $VERSIONED_SECTION_ORDER) { $count += $Sections[$name].Count }
     return $count
+}
+
+function Get-VersionedItemPoints {
+    param(
+        [Parameter(Mandatory)][string]$Section,
+        [AllowEmptyString()][string]$Item = ''
+    )
+    if (-not $VERSIONED_POINT_RANGES.Contains($Section)) { return 0.0 }
+    $range = $VERSIONED_POINT_RANGES[$Section]
+    $min = [double]$range[0]
+    $max = [double]$range[1]
+    $words = @($Item -split '\s+' | Where-Object { $_ })
+    if ($words.Count -le 3) { $value = $min }
+    elseif ($words.Count -le 7) { $value = ($min + $max) / 2.0 }
+    else { $value = $max }
+    return [math]::Round($value, 2)
+}
+
+function Get-VersionedSectionsPoints {
+    param([Parameter(Mandatory)]$Sections)
+    $total = 0.0
+    $bySection = [ordered]@{}
+    foreach ($name in $VERSIONED_SECTION_ORDER) {
+        if (-not $VERSIONED_POINT_RANGES.Contains($name)) { continue }
+        $sum = 0.0
+        foreach ($item in $Sections[$name]) { $sum += Get-VersionedItemPoints -Section $name -Item $item }
+        if ($sum -gt 0) {
+            $bySection[$name] = [math]::Round($sum, 2)
+            $total += $sum
+        }
+    }
+    return [pscustomobject]@{ Total = [math]::Round($total, 2); BySection = $bySection }
+}
+
+function Get-VersionedLetterPoints {
+    param([AllowEmptyString()][string]$Letter = '')
+    if (-not $Letter) { return 0.0 }
+    $key = $Letter.ToLowerInvariant()
+    if ($VERSIONED_LETTER_POINTS.ContainsKey($key)) { return [double]$VERSIONED_LETTER_POINTS[$key] }
+    return 0.0
+}
+
+function Read-VersionedPointsState {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowNull()]$Latest
+    )
+    if ($null -eq $Latest) { return 0.0 }
+    $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0.0 }
+    try {
+        $state = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ([string]$state.version -ne [string]$Latest.Full) { return 0.0 }
+        $points = [double]$state.points
+        if ([double]::IsNaN($points) -or [double]::IsInfinity($points) -or $points -lt 0) { return 0.0 }
+        return [math]::Round($points, 2)
+    }
+    catch { return 0.0 }
+}
+
+function Save-VersionedPointsState {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)][string]$Version,
+        [Parameter(Mandatory)][double]$Points
+    )
+    $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
+    $safePoints = [math]::Round($Points, 2)
+    $pointsText = $safePoints.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+    $json = "{`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
+    [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
 function Add-VersionedAutoSections {
@@ -7768,8 +7853,9 @@ function Get-NextVersionedVersion {
         'minor' { $minor++; $patch = 0; $letter = '' }
         'patch' { $patch++; $letter = '' }
         'hotfix' {
-            if (-not $letter) { $letter = 'a' }
-            elseif ($letter -lt 'z') { $letter = [string][char]([int][char]$letter + 1) }
+            $index = [array]::IndexOf($VERSIONED_LETTERS, $letter)
+            if (-not $letter) { $letter = [string]$VERSIONED_LETTERS[0] }
+            elseif ($index -ge 0 -and $index -lt ($VERSIONED_LETTERS.Count - 1)) { $letter = [string]$VERSIONED_LETTERS[$index + 1] }
             else { $patch++; $letter = '' }
         }
     }
@@ -7871,24 +7957,56 @@ function Invoke-QuickVersionedCommit {
     $featureFixCount = $sections['whats new'].Count + $sections['bug fixes'].Count
     $isBreaking = $subjectInfo.Breaking -or ($sections['breaking'].Count -gt 0) -or ($subjectInfo.Subject -match '^breaking\b|\bmajor rewrite\b') -or ($featureFixCount -gt 50)
     $isHotfix = $subjectInfo.Hotfix -or (Test-VersionedHotfixText -Text $inputParts.Sections)
-    if ($isBreaking) { $level = 'major' }
-    elseif ($sections['whats new'].Count -gt 0 -or $subjectInfo.Type -eq 'feat') { $level = 'minor' }
-    elseif ($isHotfix) { $level = 'hotfix' }
-    else { $level = 'patch' }
-
+    $pointInfo = Get-VersionedSectionsPoints -Sections $sections
     $latest = Get-LatestVersionNumber -Root $root
+    $accumulated = Read-VersionedPointsState -Root $root -Latest $latest
+
+    if ($isBreaking) {
+        $level = 'major'
+        $releasePoints = [double]$pointInfo.Total
+        $newAccumulated = 0.0
+    }
+    elseif ($isHotfix) {
+        $level = 'hotfix'
+        $draftVersion = Get-NextVersionedVersion -Latest $latest -Level $level
+        $draftLetter = ''
+        if ($draftVersion -match '(?i)([a-z])$') { $draftLetter = $Matches[1].ToLowerInvariant() }
+        $releasePoints = Get-VersionedLetterPoints -Letter $draftLetter
+        if ($releasePoints -le 0) { $releasePoints = [double]$VERSIONED_LETTER_POINTS['g'] }
+        $newAccumulated = [math]::Round($accumulated + $releasePoints, 2)
+    }
+    else {
+        $candidate = [math]::Round($accumulated + [double]$pointInfo.Total, 2)
+        $releasePoints = [double]$pointInfo.Total
+        if ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
+            $level = 'minor'
+            $newAccumulated = [math]::Round($candidate - $VERSIONED_MINOR_THRESHOLD, 2)
+        }
+        else {
+            $level = 'patch'
+            $newAccumulated = $candidate
+        }
+    }
+
     $version = Get-NextVersionedVersion -Latest $latest -Level $level
     $previous = if ($latest) { "v$($latest.Full)" } else { 'none' }
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    $pointsText = $releasePoints.ToString('0.00', $invariant)
+    $accumulatedText = $newAccumulated.ToString('0.00', $invariant)
+    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', $invariant)
+    $progressText = "$accumulatedText/$thresholdText toward next minor"
+    $bumpText = "$level bump from $previous, $pointsText points, $progressText"
     $commitMessage = Format-VersionedCommitMessage -SubjectInfo $subjectInfo -Version $version -Sections $sections
     $changelogPreview = Format-VersionedChangelogEntry -Version $version -Hash '<hash>' -Sections $sections
 
     if ($options.DryRun) {
-        Write-LogDryRun "version v$version ($level bump from $previous)"
+        Write-LogDryRun "version v$version ($bumpText)"
         foreach ($line in ($commitMessage -split "`n")) { Write-LogDryRun "  $line" }
         Write-LogDryRun "prepend to ${CHANGELOG_FILE_NAME}:"
         foreach ($line in ($changelogPreview -split "`n")) { Write-LogDryRun "  $line" }
+        Write-LogDryRun "write ${VERSIONED_STATE_FILE_NAME} (version v$version, $progressText)"
         $pushText = if ($options.NoPush) { 'no push (--no-push)' } else { "push '$($Context.TargetBranch)'" }
-        Write-LogDryRun "stage all, commit, update $CHANGELOG_FILE_NAME, commit 'docs(changelog): add v$version (<hash>)', $pushText"
+        Write-LogDryRun "stage all, commit, update $CHANGELOG_FILE_NAME and $VERSIONED_STATE_FILE_NAME, commit 'docs(changelog): add v$version (<hash>)', $pushText"
         Complete-Step -Context $Context -Name $stepName -Detail "v$version planned"
         return
     }
@@ -7907,7 +8025,8 @@ function Invoke-QuickVersionedCommit {
 
     $changelogEntry = Format-VersionedChangelogEntry -Version $version -Hash $mainHash -Sections $sections
     Update-VersionedChangelogFile -Root $root -Section $changelogEntry
-    Invoke-GitMutation -Context $Context -Arguments @('add', '--', $CHANGELOG_FILE_NAME) -Operation 'Staging the changelog' | Out-Null
+    Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
+    Invoke-GitMutation -Context $Context -Arguments @('add', '--', $CHANGELOG_FILE_NAME, $VERSIONED_STATE_FILE_NAME) -Operation 'Staging the changelog' | Out-Null
 
     $options.Message = "docs(changelog): add v$version ($mainHash)"
     $options.SkipChecks = $true
@@ -7918,7 +8037,7 @@ function Invoke-QuickVersionedCommit {
         Invoke-BranchPush -Context $Context
     }
 
-    Show-VersionedMessageBlock -Title "v$version ($level bump from $previous)" -Text $commitMessage
+    Show-VersionedMessageBlock -Title "v$version ($bumpText)" -Text $commitMessage
     Show-VersionedMessageBlock -Title "changelog v$version ($mainHash)" -Text $changelogEntry
     Write-Host ''
     Write-Host "  commit       $mainHash" -ForegroundColor Green
