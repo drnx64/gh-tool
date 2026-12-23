@@ -336,6 +336,7 @@ function Get-TokenFacts {
         }
     }
     catch { return '' }
+    Update-GitHubRateLimit -Response $response
     $facts = [System.Collections.Generic.List[string]]::new()
     $scopes = [string]($response.Headers['X-OAuth-Scopes'] | Select-Object -First 1)
     if ($scopes) { $facts.Add("scopes: $scopes") }

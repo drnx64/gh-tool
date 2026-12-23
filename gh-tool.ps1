@@ -2412,6 +2412,7 @@ function Get-TokenFacts {
         }
     }
     catch { return '' }
+    Update-GitHubRateLimit -Response $response
     $facts = [System.Collections.Generic.List[string]]::new()
     $scopes = [string]($response.Headers['X-OAuth-Scopes'] | Select-Object -First 1)
     if ($scopes) { $facts.Add("scopes: $scopes") }
@@ -3984,7 +3985,10 @@ function Write-ExecutionSummary {
         [Parameter(Mandatory)]$Options,
         [Parameter(Mandatory)][timespan]$Elapsed
     )
-    if ($Report.Quiet -and $Report.ExitCode -eq 0) { return }
+    if ($Report.Quiet -and $Report.ExitCode -eq 0) {
+        Write-GitHubRateLimitSummary -Compact
+        return
+    }
     Write-Host ''
     Write-SectionTitle 'Execution Summary'
 
@@ -4012,6 +4016,7 @@ function Write-ExecutionSummary {
     Write-Host 'Result     ' -NoNewline
     Write-Host $result.Text -ForegroundColor $result.Color
     Write-Host ('Duration   {0:N2}s' -f $Elapsed.TotalSeconds)
+    Write-GitHubRateLimitSummary
 }
 
 # ---- module: 12-git-and-api.ps1 ----
@@ -4117,6 +4122,57 @@ function Invoke-GitHubMutation {
     return Invoke-GitHubApi -Method $Method -Endpoint $Endpoint -Body $Body -Token $Context.Token.Value -Operation $Operation
 }
 
+$script:GitHubRateLimit = $null
+
+function Get-ResponseHeaderValues {
+    param(
+        [AllowNull()]$Response,
+        [Parameter(Mandatory)][string]$Name
+    )
+    if ($null -eq $Response) { return @() }
+    try {
+        $headers = $Response.Headers
+        if ($null -eq $headers) { return @() }
+        $value = $headers[$Name]
+    }
+    catch { return @() }
+    if ($null -eq $value) { return @() }
+    if ($value -is [string]) { return @($value) }
+    if ($value -is [System.Collections.IEnumerable]) { return @($value | ForEach-Object { [string]$_ }) }
+    return @([string]$value)
+}
+
+function Update-GitHubRateLimit {
+    param([AllowNull()]$Response)
+    if ($null -eq $Response) { return }
+    $remainingValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-remaining')
+    $limitValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-limit')
+    if ($remainingValues.Count -eq 0 -or $limitValues.Count -eq 0) { return }
+    $remaining = 0
+    $limit = 0
+    if (-not [int]::TryParse([string]$remainingValues[0], [ref]$remaining)) { return }
+    if (-not [int]::TryParse([string]$limitValues[0], [ref]$limit)) { return }
+    $resetValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-reset')
+    $script:GitHubRateLimit = [pscustomobject]@{
+        Remaining = $remaining
+        Limit     = $limit
+        Reset     = [string]($resetValues | Select-Object -First 1)
+    }
+}
+
+function Get-GitHubRateLimitText {
+    if ($null -eq $script:GitHubRateLimit) { return '' }
+    return ('[{0}/{1}]' -f $script:GitHubRateLimit.Remaining, $script:GitHubRateLimit.Limit)
+}
+
+function Write-GitHubRateLimitSummary {
+    param([switch]$Compact)
+    $text = Get-GitHubRateLimitText
+    if (-not $text) { return }
+    if ($Compact) { Write-Host $text -ForegroundColor DarkGray }
+    else { Write-Host ('Rate       {0}' -f $text) -ForegroundColor DarkGray }
+}
+
 function Invoke-GitHubApi {
     param(
         [Parameter(Mandatory)][ValidateSet('Get', 'Post', 'Patch', 'Put', 'Delete')][string]$Method,
@@ -4126,11 +4182,12 @@ function Invoke-GitHubApi {
         [hashtable]$Body
     )
     $request = @{
-        Method      = $Method
-        Uri         = "$GITHUB_API_BASE_URL/$Endpoint"
-        TimeoutSec  = $GITHUB_API_TIMEOUT_SECONDS
-        ErrorAction = 'Stop'
-        Headers     = @{
+        Method          = $Method
+        Uri             = "$GITHUB_API_BASE_URL/$Endpoint"
+        TimeoutSec      = $GITHUB_API_TIMEOUT_SECONDS
+        ErrorAction     = 'Stop'
+        UseBasicParsing = $true
+        Headers         = @{
             Authorization          = "Bearer $Token"
             Accept                 = 'application/vnd.github+json'
             'User-Agent'           = $USER_AGENT
@@ -4147,9 +4204,15 @@ function Invoke-GitHubApi {
     $maxAttempts = if ($Method -eq 'Get') { $GITHUB_API_MAX_ATTEMPTS } else { 1 }
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         try {
-            return Invoke-RestMethod @request
+            $response = Invoke-WebRequest @request
+            Update-GitHubRateLimit -Response $response
+            $content = [string]$response.Content
+            if ([string]::IsNullOrWhiteSpace($content)) { return $null }
+            return ($content | ConvertFrom-Json)
         }
         catch {
+            $errorResponse = Get-OptionalProperty -InputObject $_.Exception -Name 'Response'
+            if ($errorResponse) { Update-GitHubRateLimit -Response $errorResponse }
             $statusCode = Get-HttpStatusCode -Exception $_.Exception
             $isTransient = $statusCode -in @(0, 429, 500, 502, 503, 504)
             if (-not $isTransient -or $attempt -eq $maxAttempts) {
@@ -7504,11 +7567,12 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
 # CHANGELOG.md or commit history. Every category adds points (see ranges below)
-# toward a minor release threshold of 10 points. Below the threshold the patch
-# number Z increments (never skipping Z), and hotfix/micro-fix bumps a musical
-# note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
+# toward a minor release threshold of 100 points. Below the threshold the patch
+# number Z increments (never skipping Z), even for "whats new" items, and
+# hotfix/micro-fix bumps a musical note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
-$VERSIONED_MINOR_THRESHOLD = 10.0
+$VERSIONED_MINOR_THRESHOLD = 100.0
+$VERSIONED_STATE_FORMAT = 2
 $VERSIONED_LETTERS = @('a', 'b', 'c', 'd', 'e', 'f', 'g')
 $VERSIONED_LETTER_POINTS = @{ a = 0.01; b = 0.02; c = 0.03; d = 0.04; e = 0.05; f = 0.06; g = 0.07 }
 $VERSIONED_POINT_RANGES = [ordered]@{
@@ -7701,6 +7765,8 @@ function Read-VersionedPointsState {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0.0 }
     try {
         $state = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ([int]$state.format -ne $VERSIONED_STATE_FORMAT) { return 0.0 }
+        if ([math]::Abs([double]$state.threshold - [double]$VERSIONED_MINOR_THRESHOLD) -gt 0.005) { return 0.0 }
         if ([string]$state.version -ne [string]$Latest.Full) { return 0.0 }
         $points = [double]$state.points
         if ([double]::IsNaN($points) -or [double]::IsInfinity($points) -or $points -lt 0) { return 0.0 }
@@ -7716,9 +7782,11 @@ function Save-VersionedPointsState {
         [Parameter(Mandatory)][double]$Points
     )
     $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
     $safePoints = [math]::Round($Points, 2)
-    $pointsText = $safePoints.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
-    $json = "{`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
+    $pointsText = $safePoints.ToString('0.00', $invariant)
+    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', $invariant)
+    $json = "{`n  `"format`": $VERSIONED_STATE_FORMAT,`n  `"threshold`": $thresholdText,`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
     [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -7980,7 +8048,7 @@ function Invoke-QuickVersionedCommit {
         $releasePoints = [double]$pointInfo.Total
         if ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
             $level = 'minor'
-            $newAccumulated = [math]::Round($candidate - $VERSIONED_MINOR_THRESHOLD, 2)
+            $newAccumulated = [math]::Round($candidate % $VERSIONED_MINOR_THRESHOLD, 2)
         }
         else {
             $level = 'patch'

@@ -8,11 +8,12 @@
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
 # CHANGELOG.md or commit history. Every category adds points (see ranges below)
-# toward a minor release threshold of 10 points. Below the threshold the patch
-# number Z increments (never skipping Z), and hotfix/micro-fix bumps a musical
-# note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
+# toward a minor release threshold of 100 points. Below the threshold the patch
+# number Z increments (never skipping Z), even for "whats new" items, and
+# hotfix/micro-fix bumps a musical note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
-$VERSIONED_MINOR_THRESHOLD = 10.0
+$VERSIONED_MINOR_THRESHOLD = 100.0
+$VERSIONED_STATE_FORMAT = 2
 $VERSIONED_LETTERS = @('a', 'b', 'c', 'd', 'e', 'f', 'g')
 $VERSIONED_LETTER_POINTS = @{ a = 0.01; b = 0.02; c = 0.03; d = 0.04; e = 0.05; f = 0.06; g = 0.07 }
 $VERSIONED_POINT_RANGES = [ordered]@{
@@ -205,6 +206,8 @@ function Read-VersionedPointsState {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0.0 }
     try {
         $state = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ([int]$state.format -ne $VERSIONED_STATE_FORMAT) { return 0.0 }
+        if ([math]::Abs([double]$state.threshold - [double]$VERSIONED_MINOR_THRESHOLD) -gt 0.005) { return 0.0 }
         if ([string]$state.version -ne [string]$Latest.Full) { return 0.0 }
         $points = [double]$state.points
         if ([double]::IsNaN($points) -or [double]::IsInfinity($points) -or $points -lt 0) { return 0.0 }
@@ -220,9 +223,11 @@ function Save-VersionedPointsState {
         [Parameter(Mandatory)][double]$Points
     )
     $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
     $safePoints = [math]::Round($Points, 2)
-    $pointsText = $safePoints.ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
-    $json = "{`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
+    $pointsText = $safePoints.ToString('0.00', $invariant)
+    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', $invariant)
+    $json = "{`n  `"format`": $VERSIONED_STATE_FORMAT,`n  `"threshold`": $thresholdText,`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
     [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
@@ -484,7 +489,7 @@ function Invoke-QuickVersionedCommit {
         $releasePoints = [double]$pointInfo.Total
         if ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
             $level = 'minor'
-            $newAccumulated = [math]::Round($candidate - $VERSIONED_MINOR_THRESHOLD, 2)
+            $newAccumulated = [math]::Round($candidate % $VERSIONED_MINOR_THRESHOLD, 2)
         }
         else {
             $level = 'patch'

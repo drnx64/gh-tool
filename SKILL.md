@@ -404,11 +404,11 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 
 - **Points per section item** (short 1-3 words = minimum, 4-7 words = midpoint, 8+ words = maximum): `whats new` 4.0-8.0; `perf` and `ui` 1.0-3.0; `refactor` 1.0-2.0; `bug fixes` and `deps` 0.5-1.0; `test` 0.25-0.5; `breaking`, `why`, `known issues`, `next` are metadata (breaking triggers major).
 - **MAJOR (X):** breaking changes, major rewrites (more than 50 features + bug fixes), or >50 features + bug fixes. Resets Y, Z and the letter.
-- **MINOR (Y):** only when accumulated points since the last minor/major reach 10.0. Resets Z to 0, drops the letter, carries the remainder.
-- **PATCH (Z):** any normal release below 10.0 points increments Z sequentially (never skip tens: 9 -> 10 -> 11) and drops any letter.
+- **MINOR (Y):** only when accumulated points since the last minor/major reach 100.0. Resets Z to 0, drops the letter, carries the remainder modulo 100.
+- **PATCH (Z):** any normal release below 100.0 points increments Z sequentially (never skip tens: 9 -> 10 -> 11) and drops any letter, even when it has `whats new` items.
 - **HOTFIX (`a`-`g`):** quick follow-up fixes/tweaks use only musical-note letters. Each letter is a small point value (`a` = 0.01 ... `g` = 0.07). After `g` (or a legacy higher letter), the next hotfix rolls to the next patch.
 
-Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc`.
+Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc` or the threshold/state format changes.
 
 The `vc` verb automates this: it detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. Then it prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` and updates the point state in a follow-up commit. Trigger a hotfix bump with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
 

@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.1.2e ]
+
+**⬩ why**
+
+- the 10-point threshold bumped minor on large feature releases; patches now absorb normal releases and old point state resets via the new format/threshold fields. api responses also expose x-ratelimit headers so each command can show [remaining/limit] without an extra request.
+
+**⬩ test**
+
+- pwsh -noprofile -executionpolicy bypass -file .\tests\invoke-ghtooltests.ps1 (27 passed, 0 failed); gh-tool st shows rate [4990/5000]
+
+---
+
 ## [ v0.1.2d ]
 
 **⬩ why**

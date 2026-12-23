@@ -228,22 +228,33 @@ try {
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.29\.11\b') 'patch did not increment to 11'
     }
-    Test-Case 'vc accumulates feature points and bumps minor at ten' {
+    Test-Case 'vc accumulates feature points and bumps minor at one hundred' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.39.9 - seq') | Out-Null
+        $seedState = "{`n  `"format`": 2,`n  `"threshold`": 100.00,`n  `"version`": `"1.39.9`",`n  `"points`": 95.00`n}`n"
+        [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $seedState, [System.Text.UTF8Encoding]::new($false))
         Set-Content -LiteralPath (Join-Path $workRepository 'seq3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'add first feature', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.39\.10\b') 'first feature should bump patch below threshold'
+        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
+        Assert-True ([double]$state.points -eq 99.0) "expected 99.0 accumulated points, got $($state.points)"
         Set-Content -LiteralPath (Join-Path $workRepository 'seq4.txt') -Value '4'
         Assert-Succeeds (Invoke-Tool @('vc', 'add second feature', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v1\.39\.11\b') 'second feature should still bump patch at 8 points'
-        Set-Content -LiteralPath (Join-Path $workRepository 'seq5.txt') -Value '5'
-        Assert-Succeeds (Invoke-Tool @('vc', 'add third feature', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v1\.40\.0\b') 'third feature should reach ten points and bump minor'
+        Assert-True ($log -match 'v1\.40\.0\b') 'second feature should reach one hundred points and bump minor'
         $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 2.0) "minor bump should carry 2.0 points, got $($state.points)"
+        Assert-True ([double]$state.points -eq 3.0) "minor bump should carry 3.0 points, got $($state.points)"
+    }
+    Test-Case 'vc ignores old point state without the new format and threshold' {
+        Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.49.9 - seq') | Out-Null
+        $legacyState = "{`n  `"version`": `"1.49.9`",`n  `"points`": 120.40`n}`n"
+        [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $legacyState, [System.Text.UTF8Encoding]::new($false))
+        Set-Content -LiteralPath (Join-Path $workRepository 'seq-legacy.txt') -Value 'legacy'
+        Assert-Succeeds (Invoke-Tool @('vc', 'add legacy feature', '--no-push'))
+        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        Assert-True ($log -match 'v1\.49\.10\b') 'legacy state should reset and bump patch'
+        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
+        Assert-True ([double]$state.points -eq 4.0) "legacy state should restart at 4.0 points, got $($state.points)"
     }
     Test-Case 'vc adds letter suffixes for hotfixes and parses them back' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.10 - hotseed') | Out-Null

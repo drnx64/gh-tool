@@ -193,7 +193,10 @@ function Write-ExecutionSummary {
         [Parameter(Mandatory)]$Options,
         [Parameter(Mandatory)][timespan]$Elapsed
     )
-    if ($Report.Quiet -and $Report.ExitCode -eq 0) { return }
+    if ($Report.Quiet -and $Report.ExitCode -eq 0) {
+        Write-GitHubRateLimitSummary -Compact
+        return
+    }
     Write-Host ''
     Write-SectionTitle 'Execution Summary'
 
@@ -221,4 +224,5 @@ function Write-ExecutionSummary {
     Write-Host 'Result     ' -NoNewline
     Write-Host $result.Text -ForegroundColor $result.Color
     Write-Host ('Duration   {0:N2}s' -f $Elapsed.TotalSeconds)
+    Write-GitHubRateLimitSummary
 }

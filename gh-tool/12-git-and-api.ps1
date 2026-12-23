@@ -100,6 +100,57 @@ function Invoke-GitHubMutation {
     return Invoke-GitHubApi -Method $Method -Endpoint $Endpoint -Body $Body -Token $Context.Token.Value -Operation $Operation
 }
 
+$script:GitHubRateLimit = $null
+
+function Get-ResponseHeaderValues {
+    param(
+        [AllowNull()]$Response,
+        [Parameter(Mandatory)][string]$Name
+    )
+    if ($null -eq $Response) { return @() }
+    try {
+        $headers = $Response.Headers
+        if ($null -eq $headers) { return @() }
+        $value = $headers[$Name]
+    }
+    catch { return @() }
+    if ($null -eq $value) { return @() }
+    if ($value -is [string]) { return @($value) }
+    if ($value -is [System.Collections.IEnumerable]) { return @($value | ForEach-Object { [string]$_ }) }
+    return @([string]$value)
+}
+
+function Update-GitHubRateLimit {
+    param([AllowNull()]$Response)
+    if ($null -eq $Response) { return }
+    $remainingValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-remaining')
+    $limitValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-limit')
+    if ($remainingValues.Count -eq 0 -or $limitValues.Count -eq 0) { return }
+    $remaining = 0
+    $limit = 0
+    if (-not [int]::TryParse([string]$remainingValues[0], [ref]$remaining)) { return }
+    if (-not [int]::TryParse([string]$limitValues[0], [ref]$limit)) { return }
+    $resetValues = @(Get-ResponseHeaderValues -Response $Response -Name 'x-ratelimit-reset')
+    $script:GitHubRateLimit = [pscustomobject]@{
+        Remaining = $remaining
+        Limit     = $limit
+        Reset     = [string]($resetValues | Select-Object -First 1)
+    }
+}
+
+function Get-GitHubRateLimitText {
+    if ($null -eq $script:GitHubRateLimit) { return '' }
+    return ('[{0}/{1}]' -f $script:GitHubRateLimit.Remaining, $script:GitHubRateLimit.Limit)
+}
+
+function Write-GitHubRateLimitSummary {
+    param([switch]$Compact)
+    $text = Get-GitHubRateLimitText
+    if (-not $text) { return }
+    if ($Compact) { Write-Host $text -ForegroundColor DarkGray }
+    else { Write-Host ('Rate       {0}' -f $text) -ForegroundColor DarkGray }
+}
+
 function Invoke-GitHubApi {
     param(
         [Parameter(Mandatory)][ValidateSet('Get', 'Post', 'Patch', 'Put', 'Delete')][string]$Method,
@@ -109,11 +160,12 @@ function Invoke-GitHubApi {
         [hashtable]$Body
     )
     $request = @{
-        Method      = $Method
-        Uri         = "$GITHUB_API_BASE_URL/$Endpoint"
-        TimeoutSec  = $GITHUB_API_TIMEOUT_SECONDS
-        ErrorAction = 'Stop'
-        Headers     = @{
+        Method          = $Method
+        Uri             = "$GITHUB_API_BASE_URL/$Endpoint"
+        TimeoutSec      = $GITHUB_API_TIMEOUT_SECONDS
+        ErrorAction     = 'Stop'
+        UseBasicParsing = $true
+        Headers         = @{
             Authorization          = "Bearer $Token"
             Accept                 = 'application/vnd.github+json'
             'User-Agent'           = $USER_AGENT
@@ -130,9 +182,15 @@ function Invoke-GitHubApi {
     $maxAttempts = if ($Method -eq 'Get') { $GITHUB_API_MAX_ATTEMPTS } else { 1 }
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         try {
-            return Invoke-RestMethod @request
+            $response = Invoke-WebRequest @request
+            Update-GitHubRateLimit -Response $response
+            $content = [string]$response.Content
+            if ([string]::IsNullOrWhiteSpace($content)) { return $null }
+            return ($content | ConvertFrom-Json)
         }
         catch {
+            $errorResponse = Get-OptionalProperty -InputObject $_.Exception -Name 'Response'
+            if ($errorResponse) { Update-GitHubRateLimit -Response $errorResponse }
             $statusCode = Get-HttpStatusCode -Exception $_.Exception
             $isTransient = $statusCode -in @(0, 429, 500, 502, 503, 504)
             if (-not $isTransient -or $attempt -eq $maxAttempts) {
