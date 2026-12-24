@@ -32,8 +32,8 @@ function Get-AccountSummary {
     $token = $Context.Token
 
     if ($account -and $token -and $token.Kind -eq 'account') {
-        $identity = if ($account.gitName -and $account.gitEmail) { ", commits as $($account.gitName)" } else { '' }
-        return "as @$($account.login) ($($account.id)$identity)"
+        $identity = Get-AccountGitIdentity -Account $account
+        return "as @$($account.login) ($($account.id), commits as $($identity.Name) <$($identity.Email)>)"
     }
     if ($account) {
         $source = if ($token) { "legacy token from $($token.Source)" } else { 'no token (dry run)' }

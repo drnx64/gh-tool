@@ -217,7 +217,7 @@ $GIT_FAILURE_PATTERNS = @(
     @{
         Pattern = 'Author identity unknown|unable to auto-detect email|empty ident name'
         Summary = 'Git user identity is not configured'
-        Hint    = 'Run: git config --global user.name "Your Name"; git config --global user.email "you@example.com"'
+        Hint    = 'Run: git config --global user.name "your-username"; git config --global user.email "your-username@users.noreply.github.com"'
     }
     @{
         Pattern = 'hook (declined|failed)|pre-commit|commit-msg'

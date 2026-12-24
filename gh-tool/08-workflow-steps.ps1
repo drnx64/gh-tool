@@ -6,14 +6,8 @@ function Get-GitIdentityArguments {
 
     $account = $Context.Account
     if (-not $account) { return @() }
-    $name = [string]$account.gitName
-    $email = [string]$account.gitEmail
-    if (-not $name -and -not $email) { return @() }
-    if (-not $name -or -not $email) {
-        Write-LogWarning "Account '$($account.id)' sets only one of gitName/gitEmail, so commits keep the global git identity. Set both fields in $ACCOUNTS_FILE_NAME, or neither."
-        return @()
-    }
-    return @('-c', "user.name=$name", '-c', "user.email=$email")
+    $identity = Get-AccountGitIdentity -Account $account
+    return @('-c', "user.name=$($identity.Name)", '-c', "user.email=$($identity.Email)")
 }
 
 function Get-GitCredentialArguments {

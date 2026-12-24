@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.1.3d ]
+
+**⬩ whats new**
+
+- use github noreply email for account commit identities
+
+**⬩ why**
+
+- accounts without explicit gitname and gitemail fell back to the global git identity which could be an unmatched example email
+
+**⬩ test**
+
+- pwsh test suite 28 passed and gh-tool ac shows noreply logins
+
+---
+
 ## [ v0.1.2f ]
 
 **⬩ why**

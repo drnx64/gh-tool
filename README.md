@@ -187,7 +187,7 @@ Now open `gh-accounts.json` in any text editor. Here is a **fake example** (do n
       "login": "demo-user",
       "token": "",
       "gitName": "Demo User",
-      "gitEmail": "demo@example.com"
+      "gitEmail": "demo-user@users.noreply.github.com"
     }
   ]
 }
@@ -200,9 +200,11 @@ What the fields mean:
 | `id` | `demo-account` | Short nickname you use inside the tool (`--account demo-account`, `au demo-account`). |
 | `login` | `demo-user` | Your real GitHub username. |
 | `token` | empty | Leave empty. You will paste the PAT privately in the next step. |
-| `gitName` | `Demo User` | Optional name used for commits made with this account. |
-| `gitEmail` | `demo@example.com` | Optional email used for commits with this account. |
+| `gitName` | `Demo User` | Optional name used for commits made with this account. Defaults to the GitHub login. |
+| `gitEmail` | `demo-user@users.noreply.github.com` | Optional email used for commits with this account. Defaults to `<login>@users.noreply.github.com`. |
 | `default` | `demo-account` | Which account is active by default. Can be empty. |
+
+If `gitName` or `gitEmail` is empty, gh-tool fills it from the account's `login`: the name defaults to the login and the email defaults to `<login>@users.noreply.github.com`.
 
 You can also add an account from the command line:
 
@@ -329,14 +331,14 @@ A multi-account example (all fake):
       "login": "demo-work-user",
       "token": "",
       "gitName": "Demo Work",
-      "gitEmail": "work@example.com"
+      "gitEmail": "demo-work-user@users.noreply.github.com"
     },
     {
       "id": "personal-account",
       "login": "demo-personal-user",
       "token": "",
       "gitName": "Demo Personal",
-      "gitEmail": "personal@example.com"
+      "gitEmail": "demo-personal-user@users.noreply.github.com"
     }
   ]
 }

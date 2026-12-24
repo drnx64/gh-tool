@@ -35,6 +35,18 @@ function ConvertTo-AccountEntry {
     }
 }
 
+function Get-AccountGitIdentity {
+    param([Parameter(Mandatory)]$Account)
+
+    $login = [string](Get-OptionalProperty -InputObject $Account -Name 'login')
+    if (-not $login) { $login = [string](Get-OptionalProperty -InputObject $Account -Name 'id') }
+    $name = [string](Get-OptionalProperty -InputObject $Account -Name 'gitName')
+    $email = [string](Get-OptionalProperty -InputObject $Account -Name 'gitEmail')
+    if (-not $name) { $name = $login }
+    if (-not $email) { $email = "$($login.ToLowerInvariant())@users.noreply.github.com" }
+    return [pscustomobject]@{ Name = $name; Email = $email }
+}
+
 function Get-AccountsConfig {
     $path = Get-AccountsFilePath
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
@@ -162,7 +174,8 @@ function Show-AccountList {
         $pat = if (-not [string]::IsNullOrWhiteSpace($entry.token)) { 'PAT set' }
         elseif (Get-OptionalProperty -InputObject $entry -Name 'storedToken') { 'PAT locked' }
         else { 'PAT missing' }
-        $identity = if ($entry.gitName -and $entry.gitEmail) { "$($entry.gitName) <$($entry.gitEmail)>" } else { 'global git identity' }
+        $identity = Get-AccountGitIdentity -Account $entry
+        $identity = "$($identity.Name) <$($identity.Email)>"
         $color = if ($isActive) { 'Green' } else { 'Gray' }
         Write-Host ('  {0} {1,-16} {2,-12} {3}' -f $marker, $entry.id, $pat, $identity) -ForegroundColor $color
     }
