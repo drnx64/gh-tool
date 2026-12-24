@@ -432,8 +432,8 @@ Version rules used by `vc` (point-based, so small changes do not skip `Z`):
 - Points accumulate in `.gh-tool-version.json` across releases since the last minor/major bump.
 - **X (major):** breaking changes, major rewrites, or >50 features + bug fixes; resets Y, Z and the letter.
 - **Y (minor):** only when accumulated points reach **100.0**; the remainder carries over and Z resets to 0. A feature release normally bumps Z so patches are not skipped.
-- **Z (patch):** any normal release below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens) and drops any letter, even when it has `whats new` items.
-- **letter (hotfix):** quick follow-up fixes use only musical-note letters `a` through `g` (`a` = 0.01 ... `g` = 0.07 points); after `g` (or a legacy higher letter), the next hotfix goes to the next patch.
+- **Z (patch):** any normal release worth **1.0 or more points** below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens) and drops any letter, even when it has `whats new` items.
+- **letter (patch letter):** a normal release worth **under 1.0 points** (for example a small bug fix) bumps the next musical-note letter `a` through `g` on the current patch; explicit `hotfix:`/`micro fix:` always uses a letter. Letters use `a` = 0.01 ... `g` = 0.07 points for explicit hotfixes; after `g` (or a legacy higher letter), the next letter bump goes to the next patch Z.
 - The point state is committed with `CHANGELOG.md`; if the latest version changes outside `vc`, or the threshold/state format changes, accumulation resets.
 - Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
 

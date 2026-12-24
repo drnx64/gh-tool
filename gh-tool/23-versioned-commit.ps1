@@ -8,9 +8,11 @@
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
 # CHANGELOG.md or commit history. Every category adds points (see ranges below)
-# toward a minor release threshold of 100 points. Below the threshold the patch
-# number Z increments (never skipping Z), even for "whats new" items, and
-# hotfix/micro-fix bumps a musical note letter (a -> b -> ... -> g). Breaking changes bump X. Everything generated is lowercase.
+# toward a minor release threshold of 100 points. Below the threshold a release
+# worth 1+ points increments the patch number Z (never skipping Z), even for
+# "whats new" items; a release worth under 1 point, or an explicit hotfix/micro-fix,
+# bumps a musical note letter (a -> b -> ... -> g). Breaking changes bump X.
+# Everything generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
 $VERSIONED_MINOR_THRESHOLD = 100.0
 $VERSIONED_STATE_FORMAT = 2
@@ -490,6 +492,11 @@ function Invoke-QuickVersionedCommit {
         if ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
             $level = 'minor'
             $newAccumulated = [math]::Round($candidate % $VERSIONED_MINOR_THRESHOLD, 2)
+        }
+        elseif ([double]$pointInfo.Total -lt 1.0) {
+            # Small releases advance the patch letter (a-g) instead of Z.
+            $level = 'hotfix'
+            $newAccumulated = $candidate
         }
         else {
             $level = 'patch'

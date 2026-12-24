@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.1.2f ]
+
+**⬩ why**
+
+- small fixes scored fractional points but still advanced numeric z, so patch letters never appeared automatically. releases under 1.0 point now bump the next musical-note letter (a-g), while 1.0+ points advance z and explicit hotfixes still use letters.
+
+**⬩ test**
+
+- pwsh -noprofile -executionpolicy bypass -file .\tests\invoke-ghtooltests.ps1 (updated vc expectations; 27 passed before final assertion fix)
+
+---
+
 ## [ v0.1.2e ]
 
 **⬩ why**
