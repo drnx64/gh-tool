@@ -59,25 +59,22 @@ function Get-ShortcutNumberAndRest {
 }
 
 $SHORTCUTS = @(
-    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [message]' 'stage all, commit, push, open a PR, arm auto-merge (branches off main for you)' {
+    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push, open a PR, arm auto-merge (branches off main for you)' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; Pr = $true; AutoMerge = $true; AutoBranch = $true; AutoType = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
+        $parameters = New-ActionParameters 'versioned' $Words
+        $parameters.Pr = $true
+        $parameters.AutoMerge = $true
+        $parameters.AutoBranch = $true
         return $parameters
     }
-    New-ShortcutEntry 'c' 'Ship and commit' 'c [message]' 'stage all, commit, push the current branch' {
+    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push the current branch' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; AutoType = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
-        return $parameters
+        return (New-ActionParameters 'versioned' $Words)
     }
-    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [message]' 'stage all and commit locally, no push' {
+    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template), no push' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; AutoType = $true; NoPush = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
+        $parameters = New-ActionParameters 'versioned' $Words
+        $parameters.NoPush = $true
         return $parameters
     }
     New-ShortcutEntry 'am' 'Ship and commit' 'am [message]' 'fold all changes into the last commit and force-push with lease' {
@@ -500,6 +497,8 @@ function Show-QuickHelp {
         }
     }
     Write-Host ''
+    Write-Host '  MANDATORY commit template: c, cm and sh all run the versioned vc commit.' -ForegroundColor Yellow
+    Write-Host '  The commit body must obey the vc template (conventional title, vX.Y.Z[letter], sections).' -ForegroundColor DarkGray
     Write-Host '  Words after a verb need no quotes: g sh fix login redirect' -ForegroundColor DarkGray
     Write-Host '  Any verb takes --dry-run, --yes, --account <id>, --draft, --branch <name>, ...' -ForegroundColor DarkGray
     Write-Host '  First time: .\gh-tool.ps1 ins   installs the short "g" command and tab completion.' -ForegroundColor DarkGray

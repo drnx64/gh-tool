@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.1.4c ]
+
+**⬩ whats new**
+
+- c cm sh now run vc
+
+**⬩ why**
+
+- every commit body must obey the versioned template
+
+**⬩ test**
+
+- offline tests 29 passed
+
+---
+
 ## [ v0.1.3d ]
 
 **⬩ whats new**

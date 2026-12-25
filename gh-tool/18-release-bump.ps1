@@ -162,7 +162,9 @@ function Invoke-QuickBump {
     if ($packageChanged) { $filesToStage += 'package.json' }
 
     Invoke-GitMutation -Context $Context -Arguments (@('add', '--') + $filesToStage) -Operation 'Staging release files' | Out-Null
-    $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', "chore(release): $($next.Tag)")
+    $versionText = $next.Tag.TrimStart('v')
+    $releaseMessage = "chore(release): $($next.Tag)`n`nv$versionText`n`nwhy:`n- publish the next release with generated changelog notes"
+    $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', $releaseMessage)
     Invoke-GitMutation -Context $Context -Arguments $commitArguments -Operation 'Committing the release' | Out-Null
     Invoke-BranchPush -Context $Context
 

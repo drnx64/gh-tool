@@ -14,6 +14,8 @@ The script has two ways to be driven, and both work:
 
 If the script and this skill disagree, trust the script (see its `h` cheat sheet and the help block at the top of the file).
 
+**MANDATORY VERSIONED COMMIT TEMPLATE:** Every agent MUST read and use the `vc` versioned commit template in Part 3.2 for every commit, unless the user explicitly requests another template. `c`, `cm`, and `sh` all run the versioned `vc` workflow, and the script rejects any commit body that does not obey the template (conventional title + `vX.Y.Z[letter]` line + lowercase sections).
+
 ---
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
@@ -150,9 +152,9 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 
 | Verb | What it does |
 |---|---|
-| `sh [message]` | Stage all, commit, push, open a PR, arm auto-merge. Branches off main for you. Needs approval. |
-| `c [message]` | Stage all, commit, push the current branch. |
-| `cm [message]` | Stage all and commit locally, no push. |
+| `sh [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push, open a PR, arm auto-merge. Branches off main for you. Needs approval. |
+| `c [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push the current branch. |
+| `cm [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit locally, no push. |
 | `am [message]` | Fold all changes into the last commit and force-push with lease. Needs approval. |
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
@@ -283,9 +285,9 @@ Help aliases: `help`, `--help`, `-h` all behave like `h`. Running the script wit
 
 | Intent | Call |
 |---|---|
-| Commit everything and push | `c fix login redirect` |
-| Commit only my files and push | `-m "fix(auth): handle expired session" --paths src/auth.js src/session.js` |
-| Local commit only | `cm wip parser rewrite` |
+| Commit everything and push | `c fix login redirect` (runs `vc`) |
+| Commit only my files and push | `-m "<type>(<scope>): <summary>`n`nv<version>`n`nwhy:`n- <reason>" --paths src/auth.js src/session.js` (body must obey the vc template) |
+| Local commit only | `cm fix login redirect` (runs `vc --no-push`) |
 | New branch, commit, open PR (no auto-merge) | `br add-search` then `c add search box` then `pr add search box` |
 | Full ship (with approval) | `sh add search box` |
 | Same, as a draft, no auto-merge | `sh add search box --draft` |
@@ -359,44 +361,66 @@ style(header): improve responsive navigation layout
 docs(readme): document installation and deployment
 ```
 
-#### S-tier message template (agents: use this for every commit you write)
+#### MANDATORY vc versioned commit template (agents: MUST use for every commit)
 
-Header plus a two-line body. Multi-line messages pass through the tool unchanged; only the subject line is ever rewritten.
+**This template is mandatory.** Read it before writing any commit message and use it for every commit, unless the user explicitly requests another template. `c`, `cm`, and `sh` run `vc` automatically, so they always produce it. The script rejects any commit body that omits the conventional title or the `vX.Y.Z[letter]` line.
 
 ```
-<type>(<scope>): <imperative summary of what changed>
+<type>(<scope>): <short imperative summary>
 
-Why: <root cause or reason for change>
-Test: <how to verify the change works>
+v<major>.<minor>.<patch>[letter]
+
+<lowercase sections, only populated ones, in order:>
+breaking:
+whats new:
+bug fixes:
+refactor:
+perf:
+ui:
+deps:
+why:
+test:
+known issues:
+next:
+- <item>
 ```
 
 Rules for the header:
 
 1. `<type>` from the table above, `<scope>` only when it is real (module, package, or folder that owns the change).
-2. Imperative summary — no vague labels (`fix`, `wip`, `final fix`, `updates`), no bare file names (`Update index.js`), no trailing period.
-3. Say what changed, not which files were touched.
+2. Keep the title short, plain, and straight to the point; put details in the body sections, never in the title.
+3. No vague labels (`fix`, `wip`, `final fix`, `updates`), no bare file names, no trailing period.
 
 Rules for the body:
 
-1. `Why:` — the root cause for a fix, the reason for anything else. One line. Never "because it was broken."
-2. `Test:` — the exact command or manual step that proves it (`npm test`, `cargo test -p core`, "open /settings and save twice"). Never "tested manually" without saying how.
-3. Both lines are placeholders you must fill with real content. Never commit the literal `<...>` text.
-4. For trivial one-file changes with no real root cause, omit the body and keep the one-line subject.
+1. The first body line is the generated version `v<major>.<minor>.<patch>[letter]`.
+2. Include only the populated lowercase sections, in the canonical order above, with `- <item>` lines.
+3. For `c`/`cm`/`sh`, pass details as `section: item; section: item` after the subject. For a raw `-m` message, obey the same body template.
+4. Never invent a version by hand when `vc` can compute it; use `vc` (or `c` / `cm` / `sh`).
 
 Example:
 
 ```
-fix(auth): refresh expired session tokens before API calls
-
-Why: the token expired mid-session, so every request after 60 minutes failed with 401.
-Test: set TOKEN_TTL=5s, wait 6s, click Save — the request succeeds without a reload.
+vc fix table widths "bug fixes: clipped 3-digit numbers; why: numbers were cut off"
 ```
 
-The commit message can also be passed as multiple words: `c fix auth refresh expired session tokens`. For anything with a body, pass it explicitly with `-m` using a quoted multi-line string.
+Produces:
+
+```
+fix: table widths
+
+v1.19.5a
+
+bug fixes:
+- clipped 3-digit numbers
+
+why:
+- numbers were cut off
+```
 
 ### 3.3 Detailed commit messages
 
-For substantial changes, explain what changed, why it changed, important implementation details, bug fixes, performance improvements, and compatibility considerations. Multi-line messages are supported, and only the subject line is rewritten.
+Put details in the vc sections. Multi-line messages are supported, but the body must still obey the mandatory versioned template.
 
 ### 3.4 Versioning
 
@@ -410,7 +434,7 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 
 Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc` or the threshold/state format changes.
 
-The `vc` verb automates this: it detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. Then it prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` and updates the point state in a follow-up commit. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+The `vc` verb is the mandatory commit workflow: `c`, `cm`, and `sh` all route through it, and any other commit body must match its template. It detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. Then it prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` and updates the point state in a follow-up commit. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
 
 Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10a`, `1.2.10g`, `2.0.0`.
 

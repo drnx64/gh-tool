@@ -167,6 +167,11 @@ function Invoke-Commit {
         Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Skipped' -Detail 'nothing staged (use -All or -Path to stage files)'
         return
     }
+    $templateMessage = [string]$Context.Options.Message
+    if (-not $templateMessage -and $Context.Options.Amend) {
+        $templateMessage = [string](Get-GitOutputOrNull -Arguments @('log', '-1', '--format=%B') -WorkingDirectory $Context.Repository.Root)
+    }
+    Confirm-VersionedCommitTemplate -Message $templateMessage
     Confirm-NoSecretsStaged -Context $Context
     Confirm-NoLargeFilesStaged -Context $Context
     Invoke-PreCommitChecks -Context $Context

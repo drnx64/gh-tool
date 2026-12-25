@@ -368,7 +368,10 @@ function Resolve-AutomaticMessage {
     }
 
     $suggestion = Get-SuggestedCommitMessage -Entries $entries
-    $Options.Message = $suggestion.Message
+    $root = Get-GitOutputOrNull -Arguments @('rev-parse', '--show-toplevel')
+    $latest = if ($root) { Get-LatestVersionNumber -Root $root } else { $null }
+    $versionText = if ($latest) { [string]$latest.Full } else { '0.0.1' }
+    $Options.Message = "$($suggestion.Message)`n`nv$versionText`n`nwhy:`n- record the current working tree changes"
     if ($suggestion.Scope -and -not $Options.Scope -and $Options.AutoType) { $Options.Scope = $suggestion.Scope }
 }
 

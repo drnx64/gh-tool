@@ -443,6 +443,22 @@ function Show-VersionedMessageBlock {
     }
 }
 
+function Test-VersionedCommitTemplate {
+    param([AllowEmptyString()][string]$Message = '')
+    if ([string]::IsNullOrWhiteSpace($Message)) { return $false }
+    $lines = $Message -split "`r?`n"
+    if ($lines.Count -lt 3) { return $false }
+    if ($lines[0] -notmatch $CONVENTIONAL_SUBJECT_PATTERN) { return $false }
+    $body = ($lines[1..($lines.Count - 1)] -join "`n")
+    return [bool]($body -match '(?m)^v\d+\.\d+\.\d+[a-z]?$')
+}
+
+function Confirm-VersionedCommitTemplate {
+    param([AllowEmptyString()][string]$Message = '')
+    if (Test-VersionedCommitTemplate -Message $Message) { return }
+    throw (New-ToolException -Message 'Commit body must obey the mandatory vc versioning template.' -Hint "Use c, cm, sh, or vc (they generate the template):`n<type>(<scope>): <short imperative summary>`n`nv<major>.<minor>.<patch>[letter]`n`n<generated sections, when any>`nThe body always carries the version line and the versioned sections.")
+}
+
 function Invoke-QuickVersionedCommit {
     param([Parameter(Mandatory)]$Context)
     $stepName = 'Versioned commit'
@@ -450,20 +466,21 @@ function Invoke-QuickVersionedCommit {
     $root = $Context.Repository.Root
     Enter-Step -Report $Context.Report -Name $stepName
 
-    $words = @($options.Values | Where-Object { $_ })
-    if ($words.Count -eq 0) {
-        throw (New-ToolException -Message 'vc needs a subject.' -Hint 'Usage: vc <subject> ["whats new: ...; bug fixes: ..."]')
-    }
-    $inputParts = Split-VersionedInput -Words $words
-    $subjectInfo = Resolve-VersionedSubject -SubjectText $inputParts.Subject
-    $sections = ConvertTo-VersionedSections -Text $inputParts.Sections
-    Add-VersionedAutoSections -Sections $sections -Type $subjectInfo.Type -Subject $subjectInfo.Subject
-
     $status = Invoke-GitCommand -Arguments @('status', '--porcelain=v1') -WorkingDirectory $root
     $entries = @(ConvertFrom-PorcelainEntries -Lines @($status.Output))
     if ($entries.Count -eq 0) {
         throw (New-ToolException -Message 'Nothing to commit: the working tree is clean.' -Hint 'Make a change first, then run vc again.')
     }
+
+    $words = @($options.Values | Where-Object { $_ })
+    if ($words.Count -eq 0) {
+        $suggestion = Get-SuggestedCommitMessage -Entries $entries
+        $words = @([string]$suggestion.Message)
+    }
+    $inputParts = Split-VersionedInput -Words $words
+    $subjectInfo = Resolve-VersionedSubject -SubjectText $inputParts.Subject
+    $sections = ConvertTo-VersionedSections -Text $inputParts.Sections
+    Add-VersionedAutoSections -Sections $sections -Type $subjectInfo.Type -Subject $subjectInfo.Subject
 
     $featureFixCount = $sections['whats new'].Count + $sections['bug fixes'].Count
     $isBreaking = $subjectInfo.Breaking -or ($sections['breaking'].Count -gt 0) -or ($subjectInfo.Subject -match '^breaking\b|\bmajor rewrite\b') -or ($featureFixCount -gt 50)
@@ -527,6 +544,14 @@ function Invoke-QuickVersionedCommit {
         return
     }
 
+    if ($options.AutoBranch -and -not $options.Branch -and $Context.TargetBranch -eq $Context.Repository.DefaultBranch) {
+        $options.Message = $commitMessage
+        Resolve-AutomaticBranch -Options $options -Repository $Context.Repository
+        if ($options.Branch) {
+            Invoke-BranchSwitch -Context $Context
+            $Context.TargetBranch = $options.Branch
+        }
+    }
     $options.All = $true
     $options.Message = $commitMessage
     Invoke-Staging -Context $Context
@@ -544,13 +569,16 @@ function Invoke-QuickVersionedCommit {
     Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
     Invoke-GitMutation -Context $Context -Arguments @('add', '--', $CHANGELOG_FILE_NAME, $VERSIONED_STATE_FILE_NAME) -Operation 'Staging the changelog' | Out-Null
 
-    $options.Message = "docs(changelog): add v$version ($mainHash)"
+    $options.Message = "docs(changelog): add v$version ($mainHash)`n`nv$version`n`nwhy:`n- record the changelog entry for $mainHash"
     $options.SkipChecks = $true
     Invoke-Commit -Context $Context
     $changelogHash = [string]$Context.CommitHash
 
     if (-not $options.NoPush) {
         Invoke-BranchPush -Context $Context
+    }
+    if ($options.Pr) {
+        Invoke-PullRequestCreation -Context $Context
     }
 
     Show-VersionedMessageBlock -Title "v$version ($bumpText)" -Text $commitMessage

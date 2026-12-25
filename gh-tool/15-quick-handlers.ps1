@@ -750,7 +750,8 @@ function Invoke-QuickInit {
     Confirm-NoSecretsStaged -Context $Context
 
     if (Test-HasStagedChanges -Context $Context) {
-        $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', 'chore: initial commit')
+        $initialMessage = "chore: initial commit`n`nv1.0.0`n`nwhy:`n- start the repository with the selected template"
+        $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', $initialMessage)
         Invoke-GitMutation -Context $Context -Arguments $commitArguments -Operation 'Making the first commit' | Out-Null
     }
     $branch = Get-GitOutputOrNull -Arguments @('symbolic-ref', '--short', '-q', 'HEAD') -WorkingDirectory $workDirectory

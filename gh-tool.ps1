@@ -22,8 +22,19 @@
     one account action, repository creation, or one quick action (-Action <name>).
     Full verb reference: gh-tool-commands.md. Per-repository settings: .gh-tool.json.
 
+    MANDATORY VERSIONED COMMIT TEMPLATE: every commit goes through the vc versioning
+    template. c, cm, sh, and vc all generate it; any other commit message must obey it:
+        <type>(<scope>): <short imperative summary>
+
+        v<major>.<minor>.<patch>[letter]
+
+        <generated lowercase sections, when any>
+    The tool rejects a commit body without a conventional title and version line.
+
 .PARAMETER Message
-    Commit message.
+    Commit message. The body must obey the mandatory vc versioning template: a
+    conventional title, a vX.Y.Z[letter] line, and optional lowercase sections.
+    Prefer c, cm, sh, or vc, which generate the template for you.
 
 .PARAMETER Type
     Conventional commit type, added to the subject as "<type>: <message>".
@@ -248,6 +259,7 @@
     The first use each calendar day checks the cfg updateUrl address for a newer version
     (remembered in gh-tool.state.json) and asks whether to update; Enter means yes.
     Run "up" any time to check explicitly, bypassing the daily limit.
+    Commit body template is MANDATORY: conventional title + vX.Y.Z[letter] (use vc/c/cm/sh).
     Exit codes: 0 success (warnings included), 1 failure.
     Version: 2.6.0
 #>
@@ -1121,25 +1133,22 @@ function Get-ShortcutNumberAndRest {
 }
 
 $SHORTCUTS = @(
-    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [message]' 'stage all, commit, push, open a PR, arm auto-merge (branches off main for you)' {
+    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push, open a PR, arm auto-merge (branches off main for you)' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; Pr = $true; AutoMerge = $true; AutoBranch = $true; AutoType = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
+        $parameters = New-ActionParameters 'versioned' $Words
+        $parameters.Pr = $true
+        $parameters.AutoMerge = $true
+        $parameters.AutoBranch = $true
         return $parameters
     }
-    New-ShortcutEntry 'c' 'Ship and commit' 'c [message]' 'stage all, commit, push the current branch' {
+    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push the current branch' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; AutoType = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
-        return $parameters
+        return (New-ActionParameters 'versioned' $Words)
     }
-    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [message]' 'stage all and commit locally, no push' {
+    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template), no push' {
         param($Words)
-        $text = Join-ShortcutWords $Words
-        $parameters = @{ All = $true; AutoType = $true; NoPush = $true }
-        if ($text) { $parameters.Message = $text } else { $parameters.AutoMessage = $true }
+        $parameters = New-ActionParameters 'versioned' $Words
+        $parameters.NoPush = $true
         return $parameters
     }
     New-ShortcutEntry 'am' 'Ship and commit' 'am [message]' 'fold all changes into the last commit and force-push with lease' {
@@ -1562,6 +1571,8 @@ function Show-QuickHelp {
         }
     }
     Write-Host ''
+    Write-Host '  MANDATORY commit template: c, cm and sh all run the versioned vc commit.' -ForegroundColor Yellow
+    Write-Host '  The commit body must obey the vc template (conventional title, vX.Y.Z[letter], sections).' -ForegroundColor DarkGray
     Write-Host '  Words after a verb need no quotes: g sh fix login redirect' -ForegroundColor DarkGray
     Write-Host '  Any verb takes --dry-run, --yes, --account <id>, --draft, --branch <name>, ...' -ForegroundColor DarkGray
     Write-Host '  First time: .\gh-tool.ps1 ins   installs the short "g" command and tab completion.' -ForegroundColor DarkGray
@@ -3073,6 +3084,11 @@ function Invoke-Commit {
         Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Skipped' -Detail 'nothing staged (use -All or -Path to stage files)'
         return
     }
+    $templateMessage = [string]$Context.Options.Message
+    if (-not $templateMessage -and $Context.Options.Amend) {
+        $templateMessage = [string](Get-GitOutputOrNull -Arguments @('log', '-1', '--format=%B') -WorkingDirectory $Context.Repository.Root)
+    }
+    Confirm-VersionedCommitTemplate -Message $templateMessage
     Confirm-NoSecretsStaged -Context $Context
     Confirm-NoLargeFilesStaged -Context $Context
     Invoke-PreCommitChecks -Context $Context
@@ -4685,7 +4701,10 @@ function Resolve-AutomaticMessage {
     }
 
     $suggestion = Get-SuggestedCommitMessage -Entries $entries
-    $Options.Message = $suggestion.Message
+    $root = Get-GitOutputOrNull -Arguments @('rev-parse', '--show-toplevel')
+    $latest = if ($root) { Get-LatestVersionNumber -Root $root } else { $null }
+    $versionText = if ($latest) { [string]$latest.Full } else { '0.0.1' }
+    $Options.Message = "$($suggestion.Message)`n`nv$versionText`n`nwhy:`n- record the current working tree changes"
     if ($suggestion.Scope -and -not $Options.Scope -and $Options.AutoType) { $Options.Scope = $suggestion.Scope }
 }
 
@@ -6066,7 +6085,8 @@ function Invoke-QuickInit {
     Confirm-NoSecretsStaged -Context $Context
 
     if (Test-HasStagedChanges -Context $Context) {
-        $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', 'chore: initial commit')
+        $initialMessage = "chore: initial commit`n`nv1.0.0`n`nwhy:`n- start the repository with the selected template"
+        $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', $initialMessage)
         Invoke-GitMutation -Context $Context -Arguments $commitArguments -Operation 'Making the first commit' | Out-Null
     }
     $branch = Get-GitOutputOrNull -Arguments @('symbolic-ref', '--short', '-q', 'HEAD') -WorkingDirectory $workDirectory
@@ -6694,7 +6714,9 @@ function Invoke-QuickBump {
     if ($packageChanged) { $filesToStage += 'package.json' }
 
     Invoke-GitMutation -Context $Context -Arguments (@('add', '--') + $filesToStage) -Operation 'Staging release files' | Out-Null
-    $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', "chore(release): $($next.Tag)")
+    $versionText = $next.Tag.TrimStart('v')
+    $releaseMessage = "chore(release): $($next.Tag)`n`nv$versionText`n`nwhy:`n- publish the next release with generated changelog notes"
+    $commitArguments = @(Get-GitIdentityArguments -Context $Context) + @('commit', '-m', $releaseMessage)
     Invoke-GitMutation -Context $Context -Arguments $commitArguments -Operation 'Committing the release' | Out-Null
     Invoke-BranchPush -Context $Context
 
@@ -8009,6 +8031,22 @@ function Show-VersionedMessageBlock {
     }
 }
 
+function Test-VersionedCommitTemplate {
+    param([AllowEmptyString()][string]$Message = '')
+    if ([string]::IsNullOrWhiteSpace($Message)) { return $false }
+    $lines = $Message -split "`r?`n"
+    if ($lines.Count -lt 3) { return $false }
+    if ($lines[0] -notmatch $CONVENTIONAL_SUBJECT_PATTERN) { return $false }
+    $body = ($lines[1..($lines.Count - 1)] -join "`n")
+    return [bool]($body -match '(?m)^v\d+\.\d+\.\d+[a-z]?$')
+}
+
+function Confirm-VersionedCommitTemplate {
+    param([AllowEmptyString()][string]$Message = '')
+    if (Test-VersionedCommitTemplate -Message $Message) { return }
+    throw (New-ToolException -Message 'Commit body must obey the mandatory vc versioning template.' -Hint "Use c, cm, sh, or vc (they generate the template):`n<type>(<scope>): <short imperative summary>`n`nv<major>.<minor>.<patch>[letter]`n`n<generated sections, when any>`nThe body always carries the version line and the versioned sections.")
+}
+
 function Invoke-QuickVersionedCommit {
     param([Parameter(Mandatory)]$Context)
     $stepName = 'Versioned commit'
@@ -8016,20 +8054,21 @@ function Invoke-QuickVersionedCommit {
     $root = $Context.Repository.Root
     Enter-Step -Report $Context.Report -Name $stepName
 
-    $words = @($options.Values | Where-Object { $_ })
-    if ($words.Count -eq 0) {
-        throw (New-ToolException -Message 'vc needs a subject.' -Hint 'Usage: vc <subject> ["whats new: ...; bug fixes: ..."]')
-    }
-    $inputParts = Split-VersionedInput -Words $words
-    $subjectInfo = Resolve-VersionedSubject -SubjectText $inputParts.Subject
-    $sections = ConvertTo-VersionedSections -Text $inputParts.Sections
-    Add-VersionedAutoSections -Sections $sections -Type $subjectInfo.Type -Subject $subjectInfo.Subject
-
     $status = Invoke-GitCommand -Arguments @('status', '--porcelain=v1') -WorkingDirectory $root
     $entries = @(ConvertFrom-PorcelainEntries -Lines @($status.Output))
     if ($entries.Count -eq 0) {
         throw (New-ToolException -Message 'Nothing to commit: the working tree is clean.' -Hint 'Make a change first, then run vc again.')
     }
+
+    $words = @($options.Values | Where-Object { $_ })
+    if ($words.Count -eq 0) {
+        $suggestion = Get-SuggestedCommitMessage -Entries $entries
+        $words = @([string]$suggestion.Message)
+    }
+    $inputParts = Split-VersionedInput -Words $words
+    $subjectInfo = Resolve-VersionedSubject -SubjectText $inputParts.Subject
+    $sections = ConvertTo-VersionedSections -Text $inputParts.Sections
+    Add-VersionedAutoSections -Sections $sections -Type $subjectInfo.Type -Subject $subjectInfo.Subject
 
     $featureFixCount = $sections['whats new'].Count + $sections['bug fixes'].Count
     $isBreaking = $subjectInfo.Breaking -or ($sections['breaking'].Count -gt 0) -or ($subjectInfo.Subject -match '^breaking\b|\bmajor rewrite\b') -or ($featureFixCount -gt 50)
@@ -8093,6 +8132,14 @@ function Invoke-QuickVersionedCommit {
         return
     }
 
+    if ($options.AutoBranch -and -not $options.Branch -and $Context.TargetBranch -eq $Context.Repository.DefaultBranch) {
+        $options.Message = $commitMessage
+        Resolve-AutomaticBranch -Options $options -Repository $Context.Repository
+        if ($options.Branch) {
+            Invoke-BranchSwitch -Context $Context
+            $Context.TargetBranch = $options.Branch
+        }
+    }
     $options.All = $true
     $options.Message = $commitMessage
     Invoke-Staging -Context $Context
@@ -8110,13 +8157,16 @@ function Invoke-QuickVersionedCommit {
     Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
     Invoke-GitMutation -Context $Context -Arguments @('add', '--', $CHANGELOG_FILE_NAME, $VERSIONED_STATE_FILE_NAME) -Operation 'Staging the changelog' | Out-Null
 
-    $options.Message = "docs(changelog): add v$version ($mainHash)"
+    $options.Message = "docs(changelog): add v$version ($mainHash)`n`nv$version`n`nwhy:`n- record the changelog entry for $mainHash"
     $options.SkipChecks = $true
     Invoke-Commit -Context $Context
     $changelogHash = [string]$Context.CommitHash
 
     if (-not $options.NoPush) {
         Invoke-BranchPush -Context $Context
+    }
+    if ($options.Pr) {
+        Invoke-PullRequestCreation -Context $Context
     }
 
     Show-VersionedMessageBlock -Title "v$version ($bumpText)" -Text $commitMessage

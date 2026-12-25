@@ -126,15 +126,33 @@ try {
     Test-Case 'help lists the verbs' { $r = Invoke-Tool @('h'); Assert-Succeeds $r; Assert-True ($r.Text -match 'oo \[list\]') 'oo missing from help' }
     Test-Case 'version prints' { $r = Invoke-Tool @('ver'); Assert-Succeeds $r; Assert-True ($r.Text -match '\d+\.\d+\.\d+') 'no version' }
     Test-Case 'doctor passes without failures' { Assert-Succeeds (Invoke-Tool @('dr')) }
-    Test-Case 'cm commits locally with an automatic message' {
+    Test-Case 'cm runs the mandatory versioned commit template with an automatic subject' {
+        $baseCommit = [string](Invoke-Git @('rev-parse', 'HEAD'))
         Set-Content -LiteralPath (Join-Path $workRepository 'b.txt') -Value 'b'
         Assert-Succeeds (Invoke-Tool @('cm'))
-        Assert-True ((Invoke-Git @('log', '-1', '--format=%s')) -match 'b') 'message does not mention the file'
+        Assert-True (@(Invoke-Git @('log', '--oneline')).Count -eq 3) 'cm did not create the versioned commit pair'
+        Assert-True ((Invoke-Git @('log', '-1', '--format=%s', 'HEAD~1')) -match 'b') 'message does not mention the file'
+        $body = (Invoke-Git @('log', '-1', '--format=%B', 'HEAD~1')) -join "`n"
+        Assert-True ($body -match '(?m)^v\d+\.\d+\.\d+[a-z]?$') 'version line missing from commit body'
+        Assert-True ((Invoke-Git @('log', '-1', '--format=%s')) -match '^docs\(changelog\): add v') 'changelog commit missing'
+        Assert-True (Test-Path -LiteralPath (Join-Path $workRepository 'CHANGELOG.md')) 'changelog missing'
+        Invoke-Git @('reset', '-q', '--hard', $baseCommit) | Out-Null
+        Invoke-Git @('clean', '-fdq') | Out-Null
+    }
+    Test-Case 'commit body must obey the versioned vc template' {
+        Set-Content -LiteralPath (Join-Path $workRepository 'plain.txt') -Value 'plain'
+        $bad = Invoke-Tool @('-m', 'fix: tighten something', '-a', '--no-push')
+        Assert-True ($bad.ExitCode -ne 0) 'one-line commit was not rejected'
+        Assert-True ($bad.Text -match 'versioned') 'missing versioned template hint'
+        Invoke-Git @('reset', '-q') | Out-Null
+        Remove-Item -LiteralPath (Join-Path $workRepository 'plain.txt')
     }
     Test-Case 'oo undoes the last commit and keeps the changes' {
+        Set-Content -LiteralPath (Join-Path $workRepository 'u.txt') -Value 'u'
+        Assert-Succeeds (Invoke-Tool @('-m', "fix: add undo test`n`nv0.0.1`n`nwhy:`n- prove undo keeps changes", '-a', '--no-push'))
         Assert-Succeeds (Invoke-Tool @('oo', '--yes'))
         Assert-True (@(Invoke-Git @('log', '--oneline')).Count -eq 1) 'commit still there'
-        Assert-True ((Invoke-Git @('status', '--porcelain')) -match 'b.txt') 'changes were lost'
+        Assert-True ((Invoke-Git @('status', '--porcelain')) -match 'u.txt') 'changes were lost'
         Invoke-Git @('reset', '-q', '--hard') | Out-Null
         Invoke-Git @('clean', '-fdq') | Out-Null
     }
@@ -148,13 +166,14 @@ try {
         Remove-Item -LiteralPath (Join-Path $workRepository 'leak.txt')
     }
     Test-Case 'node_modules is blocked, --allow-large overrides' {
+        $baseCommit = [string](Invoke-Git @('rev-parse', 'HEAD'))
         $folder = Join-Path $workRepository 'node_modules'
         New-Item -ItemType Directory -Path $folder | Out-Null
         Set-Content -LiteralPath (Join-Path $folder 'm.js') -Value 'x'
         Assert-True ((Invoke-Tool @('cm')).ExitCode -ne 0) 'not blocked'
         Invoke-Git @('reset', '-q') | Out-Null
         Assert-Succeeds (Invoke-Tool @('cm', '--allow-large'))
-        Invoke-Git @('reset', '-q', '--hard', 'HEAD~1') | Out-Null
+        Invoke-Git @('reset', '-q', '--hard', $baseCommit) | Out-Null
         Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
     }
     Test-Case 'deleted branch comes back with oo' {

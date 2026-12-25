@@ -18,8 +18,8 @@ Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request 
 
 | Command | What it does |
 |---|---|
-| `c fix typo` | Stage everything, commit, push the current branch. |
-| `sh add search box` | Everything at once: new branch (if you are on main), commit, push, open a pull request, turn on auto-merge. |
+| `c fix typo` | Stage everything, run the mandatory versioned `vc` commit, push the current branch. |
+| `sh add search box` | Everything at once: new branch (if you are on main), versioned `vc` commit, push, open a pull request, turn on auto-merge. |
 | `st` | Status: branch, changes, ahead/behind, open pull requests. |
 | `lo 5` | Last 5 commits. |
 | `df` | What changed (add `--staged` or `--stat`). |
@@ -32,17 +32,16 @@ Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request 
 
 | Command | What it does |
 |---|---|
-| `sh [message]` | Stage all, commit, push, open a PR, arm auto-merge. Branches off main for you. |
-| `c [message]` | Stage all, commit, push the current branch. |
-| `cm [message]` | Stage all and commit locally. No push. |
-| `am [message]` | Fold all changes into the last commit and force-push safely (with lease). |
+| `sh [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push, open a PR, arm auto-merge. Branches off main for you. |
+| `c [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push the current branch. |
+| `cm [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit locally. No push. |
+| `am [message]` | Fold all changes into the last commit and force-push safely (with lease). Any body must obey the vc template. |
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
 | `vc <subject> [section: item; ...]` | Versioned commit: short, plain title from the subject; details in body sections; point-based auto `vX.Y.Z[letter]` (minor at 100 accumulated points; releases under 1 point bump patch letters `a`-`g`, 1+ points bump numeric Z), lowercase body (`vX.Y.Z[letter]` + populated sections), `CHANGELOG.md` entry with short hash, `.gh-tool-version.json` point state, then push. `--no-push` keeps both commits local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
 
-The commit type (feat, fix, docs...) is guessed from your words and the changed files:
-`sh fix login bug` becomes `fix: login bug`.
+**Mandatory versioned commit template:** `c`, `cm`, and `sh` all run the versioned `vc` workflow, and every commit body must obey the `vc` template (conventional title, `vX.Y.Z[letter]` line, optional lowercase sections). The tool rejects plain commit bodies that omit the template. The commit type (feat, fix, docs...) is guessed from your words and the changed files: `sh fix login bug` becomes `fix: login bug` plus a `vX.Y.Z[letter]` body and changelog update.
 
 ## Look around (read-only)
 

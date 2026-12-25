@@ -375,11 +375,13 @@ Commands that talk to the GitHub API show the remaining request quota at the end
 
 ### Commit and push
 
+Every commit uses the mandatory versioned `vc` template: a conventional title, a `vX.Y.Z[letter]` body line, and optional lowercase sections. `c`, `cm`, and `sh` all run `vc` automatically; any other commit message must obey the same template or the tool rejects it.
+
 ```powershell
-.\gh-tool.ps1 c fix login redirect       # stage all, commit, push current branch
-.\gh-tool.ps1 cm add search box          # stage all and commit locally (no push)
+.\gh-tool.ps1 c fix login redirect       # stage all, versioned commit (vc), push current branch
+.\gh-tool.ps1 cm add search box          # stage all, versioned commit locally (no push)
 .\gh-tool.ps1 c fix typo --dry-run       # preview what would happen
-.\gh-tool.ps1 sh add search box          # branch, commit, push, open PR, auto-merge
+.\gh-tool.ps1 sh add search box          # branch, versioned commit, push, open PR, auto-merge
 .\gh-tool.ps1 pr Add dark mode           # push branch and open a pull request
 .\gh-tool.ps1 am fix message             # fold changes into last commit and force-push safely
 .\gh-tool.ps1 un                         # undo last commit, keep changes staged
