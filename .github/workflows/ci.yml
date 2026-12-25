@@ -22,8 +22,13 @@ jobs:
             shell: powershell
     steps:
       - uses: actions/checkout@v4
-      - name: Run offline tests
-        shell: ${{ matrix.shell }}
+      - name: Run offline tests (PowerShell 7)
+        if: matrix.shell == 'pwsh'
+        shell: pwsh
+        run: ./tests/Invoke-GhToolTests.ps1
+      - name: Run offline tests (Windows PowerShell 5.1)
+        if: matrix.shell == 'powershell'
+        shell: powershell
         run: ./tests/Invoke-GhToolTests.ps1
 
   bundle:

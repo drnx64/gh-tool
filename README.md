@@ -436,8 +436,9 @@ Version rules used by `vc` (point-based, so small changes do not skip `Z`):
 - Points accumulate in `.gh-tool-version.json` across releases since the last minor/major bump.
 - **X (major):** breaking changes, major rewrites, or >50 features + bug fixes; resets Y, Z and the letter.
 - **Y (minor):** only when accumulated points reach **100.0**; the remainder carries over and Z resets to 0. A feature release normally bumps Z so patches are not skipped.
-- **Z (patch):** any normal release worth **1.0 or more points** below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens) and drops any letter, even when it has `whats new` items.
-- **letter (patch letter):** a normal release worth **under 1.0 points** (for example a small bug fix) bumps the next musical-note letter `a` through `g` on the current patch; explicit `hotfix:`/`micro fix:` always uses a letter. Letters use `a` = 0.01 ... `g` = 0.07 points for explicit hotfixes; after `g` (or a legacy higher letter), the next letter bump goes to the next patch Z.
+- **Z (patch):** any normal release worth **1.0 or more points** below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens). Whole-point releases drop the letter; fractional releases keep the numeric bump and add the fraction letter.
+- **letter (patch letter):** the fractional part of the release points selects a letter: `a` 0.01-0.14, `b` 0.15-0.28, `c` 0.29-0.42, `d` 0.43-0.56, `e` 0.57-0.70, `f` 0.71-0.85, `g` 0.86-0.99. A fractional release under 1.0 point keeps the current patch and takes its band letter (`0.50 -> d`, `0.63 -> e`). If that letter is not newer than the current one, advance to the next letter; after `g` (or a legacy higher letter), roll to the next patch Z. Explicit `hotfix:`/`micro fix:` always uses a letter.
+- **Examples:** `0.50` points -> `v1.2.3d`; `0.63` points -> `v1.2.3e`; `6.38` points -> `v1.2.4c`; `2.00` points -> `v1.2.4`.
 - The point state is committed with `CHANGELOG.md`; if the latest version changes outside `vc`, or the threshold/state format changes, accumulation resets.
 - Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
 

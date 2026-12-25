@@ -429,8 +429,9 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 - **Points per section item** (short 1-3 words = minimum, 4-7 words = midpoint, 8+ words = maximum): `whats new` 4.0-8.0; `perf` and `ui` 1.0-3.0; `refactor` 1.0-2.0; `bug fixes` and `deps` 0.5-1.0; `test` 0.25-0.5; `breaking`, `why`, `known issues`, `next` are metadata (breaking triggers major).
 - **MAJOR (X):** breaking changes, major rewrites (more than 50 features + bug fixes), or >50 features + bug fixes. Resets Y, Z and the letter.
 - **MINOR (Y):** only when accumulated points since the last minor/major reach 100.0. Resets Z to 0, drops the letter, carries the remainder modulo 100.
-- **PATCH (Z):** any normal release worth 1.0 or more points below 100.0 increments Z sequentially (never skip tens: 9 -> 10 -> 11) and drops any letter, even when it has `whats new` items.
-- **PATCH LETTER (`a`-`g`):** a normal release worth under 1.0 points (for example a small bug fix) bumps the next letter on the current patch; explicit `hotfix:`/`micro fix:` always uses a letter. Letters use only musical notes `a` through `g` (explicit hotfixes add `a` = 0.01 ... `g` = 0.07 points). After `g` (or a legacy higher letter), the next letter bump rolls to the next patch.
+- **PATCH (Z):** any normal release worth 1.0 or more points below 100.0 increments Z sequentially (never skip tens: 9 -> 10 -> 11). A whole-point release drops the letter; a fractional release keeps the numeric bump and adds the fraction's letter.
+- **PATCH LETTER (`a`-`g`):** the fractional part of the release points selects the letter: `a` 0.01-0.14, `b` 0.15-0.28, `c` 0.29-0.42, `d` 0.43-0.56, `e` 0.57-0.70, `f` 0.71-0.85, `g` 0.86-0.99. A fractional release under 1.0 point keeps the current patch and takes its band letter (for example 0.50 -> `d`, 0.63 -> `e`). If that letter is not newer than the current one, advance to the next letter; after `g` (or a legacy higher letter) roll to the next patch. Explicit `hotfix:`/`micro fix:` always uses a letter.
+- **Examples:** 0.50 points -> `v1.2.3d`; 0.63 points -> `v1.2.3e`; 6.38 points -> `v1.2.4c`; 2.00 points -> `v1.2.4`.
 
 Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc` or the threshold/state format changes.
 

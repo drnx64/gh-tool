@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.1.5f ]
+
+**⬩ whats new**
+
+- fractional point bumps map to letters a-g
+
+**⬩ bug fixes**
+
+- fix ci workflow matrix shell expression
+
+---
+
 ## [ v0.1.4c ]
 
 **⬩ whats new**

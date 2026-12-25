@@ -217,12 +217,12 @@ try {
         Assert-Succeeds $r
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
         Assert-True ($log -match 'fix: table widths') 'subject not conventional'
-        Assert-True ($log -match 'v1\.19\.5a\b') 'small fix should bump patch letter a'
+        Assert-True ($log -match 'v1\.19\.5d\b') 'small fix should map .50 to letter d'
         Assert-True ($log -match 'bug fixes:') 'bug fixes section missing'
         Assert-True ($log -notmatch 'whats new:') 'empty section was not omitted'
         Assert-True ($log -cnotmatch '[A-Z]') 'generated message has uppercase'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '## v1\.19\.5a \([0-9a-f]+\)') 'changelog header missing hash'
+        Assert-True ($changelog -match '## v1\.19\.5d \([0-9a-f]+\)') 'changelog header missing hash'
         Assert-True ($changelog -match 'bug fixes:') 'changelog section missing'
         Assert-True ($changelog -cnotmatch '[A-Z]') 'changelog has uppercase'
     }
@@ -280,17 +280,17 @@ try {
         Set-Content -LiteralPath (Join-Path $workRepository 'hot1.txt') -Value '1'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten table padding', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.2\.10a\b') 'hotfix did not add letter a'
+        Assert-True ($log -match 'v2\.2\.10d\b') 'hotfix .50 points should map to letter d'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot2.txt') -Value '2'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten table border', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.2\.10b\b') 'hotfix did not increment to b'
+        Assert-True ($log -match 'v2\.2\.10e\b') 'repeated hotfix should advance to next letter e'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'micro fix: tighten table margin', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.2\.10c\b') 'micro fix did not increment to c'
+        Assert-True ($log -match 'v2\.2\.10f\b') 'micro fix should advance to next letter f'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '## v2\.2\.10c \([0-9a-f]+\)') 'lettered changelog entry missing'
+        Assert-True ($changelog -match '## v2\.2\.10f \([0-9a-f]+\)') 'lettered changelog entry missing'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot4.txt') -Value '4'
         Assert-Succeeds (Invoke-Tool @('vc', 'add normal panel', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
@@ -307,7 +307,7 @@ try {
         Set-Content -LiteralPath (Join-Path $workRepository 'hot7.txt') -Value '7'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten edge', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.2\.22a\b') 'hotfix after patch should add letter a'
+        Assert-True ($log -match 'v2\.2\.22d\b') 'hotfix after patch should map .50 points to letter d'
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.30g - hotg') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'hot8.txt') -Value '8'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: roll over g', '--no-push'))
@@ -319,15 +319,32 @@ try {
         Set-Content -LiteralPath (Join-Path $workRepository 'auto1.txt') -Value '1'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten edge', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.5\.0a\b') 'small fix should bump patch letter a'
+        Assert-True ($log -match 'v2\.5\.0d\b') 'small fix .50 should map to letter d'
         Set-Content -LiteralPath (Join-Path $workRepository 'auto2.txt') -Value '2'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten border', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
-        Assert-True ($log -match 'v2\.5\.0b\b') 'second small fix should bump patch letter b'
+        Assert-True ($log -match 'v2\.5\.0e\b') 'second small fix should advance to letter e'
         Set-Content -LiteralPath (Join-Path $workRepository 'auto3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten table layout for wrapped rows and clipped columns', '--no-push'))
         $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.5\.1\b') 'release worth at least one point should bump numeric patch'
+    }
+    Test-Case 'vc combines a numeric patch bump with the fractional letter' {
+        Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.0.0 - frac') | Out-Null
+        Set-Content -LiteralPath (Join-Path $workRepository 'frac1.txt') -Value 'frac1'
+        Assert-Succeeds (Invoke-Tool @('vc', 'feat: add reporting dashboard', 'whats new: six word item for reporting dashboard; bug fixes: short fix', '--no-push'))
+        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        Assert-True ($log -match 'v3\.0\.1d\b') '6.50 points should bump patch and map .50 to letter d'
+        Assert-True ($log -match 'whats new:') 'whats new section missing'
+        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
+        Assert-True ([double]$state.points -eq 6.5) "expected 6.5 accumulated points, got $($state.points)"
+    }
+    Test-Case 'vc maps fractional bands a-g' {
+        Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.1.0 - band') | Out-Null
+        Set-Content -LiteralPath (Join-Path $workRepository 'band1.txt') -Value 'band1'
+        Assert-Succeeds (Invoke-Tool @('vc', 'fix: add coverage', 'bug fixes: short fix; test: short test', '--no-push'))
+        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        Assert-True ($log -match 'v3\.1\.0f\b') '0.75 points should map to letter f'
     }
     Test-Case 'vc keeps a conventional title short and puts section details in the body' {
         Set-Content -LiteralPath (Join-Path $workRepository 'concise.txt') -Value 'concise'

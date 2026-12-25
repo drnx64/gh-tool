@@ -7597,15 +7597,27 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
 # CHANGELOG.md or commit history. Every category adds points (see ranges below)
 # toward a minor release threshold of 100 points. Below the threshold a release
-# worth 1+ points increments the patch number Z (never skipping Z), even for
-# "whats new" items; a release worth under 1 point, or an explicit hotfix/micro-fix,
-# bumps a musical note letter (a -> b -> ... -> g). Breaking changes bump X.
-# Everything generated is lowercase.
+# worth 1+ points increments the patch number Z once (never skipping Z), even for
+# "whats new" items; when its point total has a fractional part, that fraction
+# picks a letter from a-g (0.01-0.14=a, 0.15-0.28=b, 0.29-0.42=c, 0.43-0.56=d,
+# 0.57-0.70=e, 0.71-0.85=f, 0.86-0.99=g). A fractional release under 1 point
+# keeps Z and uses its band letter; repeated or colliding letters advance to the
+# next letter, rolling over to the next patch after g. Explicit hotfix/micro-fix
+# always uses a letter. Breaking changes bump X and drop the letter. Everything
+# generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
 $VERSIONED_MINOR_THRESHOLD = 100.0
 $VERSIONED_STATE_FORMAT = 2
 $VERSIONED_LETTERS = @('a', 'b', 'c', 'd', 'e', 'f', 'g')
-$VERSIONED_LETTER_POINTS = @{ a = 0.01; b = 0.02; c = 0.03; d = 0.04; e = 0.05; f = 0.06; g = 0.07 }
+$VERSIONED_LETTER_BANDS = [ordered]@{
+    a = @(0.01, 0.14)
+    b = @(0.15, 0.28)
+    c = @(0.29, 0.42)
+    d = @(0.43, 0.56)
+    e = @(0.57, 0.70)
+    f = @(0.71, 0.85)
+    g = @(0.86, 0.99)
+}
 $VERSIONED_POINT_RANGES = [ordered]@{
     'whats new' = @(4.0, 8.0)
     'ui'        = @(1.0, 3.0)
@@ -7778,12 +7790,16 @@ function Get-VersionedSectionsPoints {
     return [pscustomobject]@{ Total = [math]::Round($total, 2); BySection = $bySection }
 }
 
-function Get-VersionedLetterPoints {
-    param([AllowEmptyString()][string]$Letter = '')
-    if (-not $Letter) { return 0.0 }
-    $key = $Letter.ToLowerInvariant()
-    if ($VERSIONED_LETTER_POINTS.ContainsKey($key)) { return [double]$VERSIONED_LETTER_POINTS[$key] }
-    return 0.0
+function Get-VersionedFractionLetter {
+    param([double]$Fraction = 0.0)
+    $value = [math]::Round($Fraction, 2)
+    if ($value -le 0) { return '' }
+    if ($value -gt 0.99) { $value = 0.99 }
+    foreach ($letter in $VERSIONED_LETTERS) {
+        $band = $VERSIONED_LETTER_BANDS[$letter]
+        if ($value -ge [double]$band[0] -and $value -le [double]$band[1]) { return [string]$letter }
+    }
+    return 'g'
 }
 
 function Read-VersionedPointsState {
@@ -7933,14 +7949,19 @@ function Get-LatestVersionNumber {
 function Get-NextVersionedVersion {
     param(
         [AllowNull()]$Latest,
-        [Parameter(Mandatory)][ValidateSet('major', 'minor', 'patch', 'hotfix')][string]$Level
+        [Parameter(Mandatory)][ValidateSet('major', 'minor', 'patch', 'letter')][string]$Level,
+        [double]$Fraction = 0.0
     )
+    $fractionLetter = Get-VersionedFractionLetter -Fraction $Fraction
     if ($null -eq $Latest) {
         switch ($Level) {
             'major' { return '1.0.0' }
-            'minor' { return '0.1.0' }
-            'hotfix' { return '0.0.1a' }
-            default { return '0.0.1' }
+            'minor' { return "0.1.0$fractionLetter" }
+            'patch' { return "0.0.1$fractionLetter" }
+            default {
+                if ($fractionLetter) { return "0.0.1$fractionLetter" }
+                return '0.0.1a'
+            }
         }
     }
     $major = [int]$Latest.Major
@@ -7949,13 +7970,30 @@ function Get-NextVersionedVersion {
     $letter = [string]$Latest.Letter
     switch ($Level) {
         'major' { $major++; $minor = 0; $patch = 0; $letter = '' }
-        'minor' { $minor++; $patch = 0; $letter = '' }
-        'patch' { $patch++; $letter = '' }
-        'hotfix' {
-            $index = [array]::IndexOf($VERSIONED_LETTERS, $letter)
-            if (-not $letter) { $letter = [string]$VERSIONED_LETTERS[0] }
-            elseif ($index -ge 0 -and $index -lt ($VERSIONED_LETTERS.Count - 1)) { $letter = [string]$VERSIONED_LETTERS[$index + 1] }
-            else { $patch++; $letter = '' }
+        'minor' { $minor++; $patch = 0; $letter = $fractionLetter }
+        'patch' { $patch++; $letter = $fractionLetter }
+        'letter' {
+            if ($fractionLetter) {
+                $newIndex = [array]::IndexOf($VERSIONED_LETTERS, $fractionLetter)
+                if (-not $letter) { $letter = $fractionLetter }
+                else {
+                    $currentIndex = [array]::IndexOf($VERSIONED_LETTERS, $letter)
+                    if ($currentIndex -lt 0) { $patch++; $letter = '' }
+                    elseif ($newIndex -le $currentIndex) {
+                        if ($currentIndex -lt ($VERSIONED_LETTERS.Count - 1)) {
+                            $letter = [string]$VERSIONED_LETTERS[$currentIndex + 1]
+                        }
+                        else { $patch++; $letter = '' }
+                    }
+                    else { $letter = $fractionLetter }
+                }
+            }
+            else {
+                $index = [array]::IndexOf($VERSIONED_LETTERS, $letter)
+                if (-not $letter) { $letter = [string]$VERSIONED_LETTERS[0] }
+                elseif ($index -ge 0 -and $index -lt ($VERSIONED_LETTERS.Count - 1)) { $letter = [string]$VERSIONED_LETTERS[$index + 1] }
+                else { $patch++; $letter = '' }
+            }
         }
     }
     return "$major.$minor.$patch$letter"
@@ -8077,39 +8115,38 @@ function Invoke-QuickVersionedCommit {
     $latest = Get-LatestVersionNumber -Root $root
     $accumulated = Read-VersionedPointsState -Root $root -Latest $latest
 
+    $releasePoints = [double]$pointInfo.Total
+    $versionFraction = [math]::Round($releasePoints - [math]::Floor($releasePoints), 2)
+    if ($versionFraction -lt 0) { $versionFraction = 0.0 }
     if ($isBreaking) {
         $level = 'major'
-        $releasePoints = [double]$pointInfo.Total
         $newAccumulated = 0.0
-    }
-    elseif ($isHotfix) {
-        $level = 'hotfix'
-        $draftVersion = Get-NextVersionedVersion -Latest $latest -Level $level
-        $draftLetter = ''
-        if ($draftVersion -match '(?i)([a-z])$') { $draftLetter = $Matches[1].ToLowerInvariant() }
-        $releasePoints = Get-VersionedLetterPoints -Letter $draftLetter
-        if ($releasePoints -le 0) { $releasePoints = [double]$VERSIONED_LETTER_POINTS['g'] }
-        $newAccumulated = [math]::Round($accumulated + $releasePoints, 2)
+        $versionFraction = 0.0
     }
     else {
-        $candidate = [math]::Round($accumulated + [double]$pointInfo.Total, 2)
-        $releasePoints = [double]$pointInfo.Total
-        if ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
+        $candidate = [math]::Round($accumulated + $releasePoints, 2)
+        if ($isHotfix) {
+            # Explicit hotfix/micro-fix always advances the letter on the current patch.
+            $level = 'letter'
+            $newAccumulated = $candidate
+        }
+        elseif ($candidate -ge $VERSIONED_MINOR_THRESHOLD) {
             $level = 'minor'
             $newAccumulated = [math]::Round($candidate % $VERSIONED_MINOR_THRESHOLD, 2)
         }
-        elseif ([double]$pointInfo.Total -lt 1.0) {
-            # Small releases advance the patch letter (a-g) instead of Z.
-            $level = 'hotfix'
+        elseif ($releasePoints -ge 1.0) {
+            # Whole-point part bumps the numeric patch; any fractional part sets the letter.
+            $level = 'patch'
             $newAccumulated = $candidate
         }
         else {
-            $level = 'patch'
+            # Fractional release under 1 point keeps the patch and takes the band letter.
+            $level = 'letter'
             $newAccumulated = $candidate
         }
     }
 
-    $version = Get-NextVersionedVersion -Latest $latest -Level $level
+    $version = Get-NextVersionedVersion -Latest $latest -Level $level -Fraction $versionFraction
     $previous = if ($latest) { "v$($latest.Full)" } else { 'none' }
     $invariant = [System.Globalization.CultureInfo]::InvariantCulture
     $pointsText = $releasePoints.ToString('0.00', $invariant)
