@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.2.1d ]
+
+**⬩ bug fixes**
+
+- replace the big diamond with the small diamond in changelog entries
+
+**⬩ test**
+
+- read changelog as utf-8 in tests for powershell 5.1
+
+---
+
 ## [ v0.2.0a ]
 
 **⬩ whats new**

@@ -159,7 +159,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**✦ section**` blocks, no hash, `---` separators). Auto version, lowercase template body, point state updated in the same commit (changelog adds no points), then push. `--no-push` keeps the commit local. |
+| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**⬩ section**` blocks, no hash, `---` separators). Auto version, lowercase template body, point state updated in the same commit (changelog adds no points), then push. `--no-push` keeps the commit local. |
 
 ### Look around (read-only)
 
@@ -446,14 +446,14 @@ Default `CHANGELOG.md` template (follow the user's own changelog template instea
 
 ## [ vX.Y.Z[letter] ]
 
-**✦ section**
+**⬩ section**
 
 - item
 
 ---
 ```
 
-No commit hash is embedded because the changelog entry lives in the same commit. Keep the header, `---` separators, bracketed version heading, `**✦ section**` labels, and lowercase section items consistent for every new entry.
+No commit hash is embedded because the changelog entry lives in the same commit. Keep the header, `---` separators, bracketed version heading, `**⬩ section**` labels, and lowercase section items consistent for every new entry.
 
 Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10d`, `1.2.10g`, `2.0.0`.
 

@@ -7640,7 +7640,7 @@ $VERSIONED_POINT_RANGES = [ordered]@{
 }
 $VERSIONED_STATE_FILE_NAME = '.gh-tool-version.json'
 $VERSIONED_CHANGELOG_HEADING = '# **' + [char]0x2261 + ' CHANGELOG**'
-$VERSIONED_CHANGELOG_STAR = [string][char]0x2726
+$VERSIONED_CHANGELOG_STAR = [string][char]0x2B29
 $VERSIONED_SECTION_ALIASES = @{
     'breaking'         = 'breaking'
     'breaking change'  = 'breaking'

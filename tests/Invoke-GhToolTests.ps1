@@ -232,9 +232,9 @@ try {
         Assert-True ($files -match '(?m)^d\.txt$') 'source change missing from vc commit'
         Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in vc commit'
         Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'state not in vc commit'
-        $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
+        $changelog = [System.IO.File]::ReadAllText((Join-Path $workRepository 'CHANGELOG.md'))
         $equiv = [string][char]0x2261
-        $star = [string][char]0x2726
+        $star = [string][char]0x2B29
         $expectedChangelog = "# **$equiv CHANGELOG**`n`n---`n`n## [ v1.19.5d ]`n`n**$star bug fixes**`n`n- clipped 3-digit numbers`n`n**$star why**`n`n- numbers were cut off`n"
         Assert-True ($changelog -eq $expectedChangelog) "changelog does not match template: $changelog"
         Assert-True ($changelog -notmatch '## \[[^\]]*\] .*[0-9a-f]{7}') 'changelog should not carry a commit hash'
@@ -304,7 +304,7 @@ try {
         Assert-Succeeds (Invoke-Tool @('vc', 'micro fix: tighten table margin', '--no-push'))
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.10f\b') 'micro fix should advance to next letter f'
-        $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
+        $changelog = [System.IO.File]::ReadAllText((Join-Path $workRepository 'CHANGELOG.md'))
         Assert-True ($changelog -match '(?m)^## \[ v2\.2\.10f \]$') 'lettered changelog entry missing'
         Assert-True ($changelog -match '(?m)^## \[ v2\.2\.10e \]$') 'previous changelog entry missing'
         Assert-True ($changelog -match '(?m)^---$') 'changelog separator missing'
