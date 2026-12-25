@@ -159,7 +159,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body. Auto `vX.Y.Z[letter]`, lowercase template body, `CHANGELOG.md` entry with short hash, then push. `--no-push` keeps both commits local. |
+| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry. Auto `vX.Y.Z[letter]`, lowercase template body, point state updated in the same commit (changelog adds no points), then push. `--no-push` keeps the commit local. |
 
 ### Look around (read-only)
 
@@ -409,7 +409,7 @@ Produces:
 ```
 fix: table widths
 
-v1.19.5a
+v1.19.5d
 
 bug fixes:
 - clipped 3-digit numbers
@@ -424,7 +424,7 @@ Put details in the vc sections. Multi-line messages are supported, but the body 
 
 ### 3.4 Versioning
 
-Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH` with optional lowercase hotfix letter (`MAJOR.MINOR.PATCH[letter]`, e.g. `v1.2.10a`). The `vc` verb uses a point system so small changes do not skip `Z`:
+Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH` with optional lowercase hotfix letter (`MAJOR.MINOR.PATCH[letter]`, e.g. `v1.2.10d`). The `vc` verb uses a point system so small changes do not skip `Z`:
 
 - **Points per section item** (short 1-3 words = minimum, 4-7 words = midpoint, 8+ words = maximum): `whats new` 4.0-8.0; `perf` and `ui` 1.0-3.0; `refactor` 1.0-2.0; `bug fixes` and `deps` 0.5-1.0; `test` 0.25-0.5; `breaking`, `why`, `known issues`, `next` are metadata (breaking triggers major).
 - **MAJOR (X):** breaking changes, major rewrites (more than 50 features + bug fixes), or >50 features + bug fixes. Resets Y, Z and the letter.
@@ -435,9 +435,9 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 
 Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc` or the threshold/state format changes.
 
-The `vc` verb is the mandatory commit workflow: `c`, `cm`, and `sh` all route through it, and any other commit body must match its template. It detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. Then it prepends `## vX.Y.Z[letter] (short_hash)` to `CHANGELOG.md` and updates the point state in a follow-up commit. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+The `vc` verb is the mandatory commit workflow: `c`, `cm`, and `sh` all route through it, and any other commit body must match its template. It detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. It prepends the same version and populated sections to `CHANGELOG.md` as `## vX.Y.Z[letter]` and writes the point state before committing all of it in that one `vc` commit; the changelog and state don't add points. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
 
-Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10a`, `1.2.10g`, `2.0.0`.
+Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10d`, `1.2.10g`, `2.0.0`.
 
 For development builds, use a consistent development versioning convention when appropriate. Do not increment application versions arbitrarily for every commit. Follow the existing release strategy. `rel <tag>` publishes a release.
 

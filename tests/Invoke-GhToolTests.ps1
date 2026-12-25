@@ -126,16 +126,20 @@ try {
     Test-Case 'help lists the verbs' { $r = Invoke-Tool @('h'); Assert-Succeeds $r; Assert-True ($r.Text -match 'oo \[list\]') 'oo missing from help' }
     Test-Case 'version prints' { $r = Invoke-Tool @('ver'); Assert-Succeeds $r; Assert-True ($r.Text -match '\d+\.\d+\.\d+') 'no version' }
     Test-Case 'doctor passes without failures' { Assert-Succeeds (Invoke-Tool @('dr')) }
-    Test-Case 'cm runs the mandatory versioned commit template with an automatic subject' {
+    Test-Case 'cm runs the mandatory versioned commit template in one commit with changelog' {
         $baseCommit = [string](Invoke-Git @('rev-parse', 'HEAD'))
         Set-Content -LiteralPath (Join-Path $workRepository 'b.txt') -Value 'b'
         Assert-Succeeds (Invoke-Tool @('cm'))
-        Assert-True (@(Invoke-Git @('log', '--oneline')).Count -eq 3) 'cm did not create the versioned commit pair'
-        Assert-True ((Invoke-Git @('log', '-1', '--format=%s', 'HEAD~1')) -match 'b') 'message does not mention the file'
-        $body = (Invoke-Git @('log', '-1', '--format=%B', 'HEAD~1')) -join "`n"
+        Assert-True (@(Invoke-Git @('log', '--oneline')).Count -eq 2) 'cm did not create exactly one versioned commit'
+        Assert-True ((Invoke-Git @('log', '-1', '--format=%s')) -match 'b') 'message does not mention the file'
+        $body = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($body -match '(?m)^v\d+\.\d+\.\d+[a-z]?$') 'version line missing from commit body'
-        Assert-True ((Invoke-Git @('log', '-1', '--format=%s')) -match '^docs\(changelog\): add v') 'changelog commit missing'
+        Assert-True ((Invoke-Git @('log', '-1', '--format=%s')) -notmatch '^docs\(changelog\)') 'separate changelog commit was created'
         Assert-True (Test-Path -LiteralPath (Join-Path $workRepository 'CHANGELOG.md')) 'changelog missing'
+        $files = (Invoke-Git @('show', '--name-only', '--format=', 'HEAD')) -join "`n"
+        Assert-True ($files -match '(?m)^b\.txt$') 'source change missing from versioned commit'
+        Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in the same commit'
+        Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'version state not in the same commit'
         Invoke-Git @('reset', '-q', '--hard', $baseCommit) | Out-Null
         Invoke-Git @('clean', '-fdq') | Out-Null
     }
@@ -209,27 +213,36 @@ try {
         Assert-Succeeds $r
         Assert-True ($r.Text -match 'v1\.1\.0') 'next version not planned'
     }
-    Test-Case 'vc writes a versioned lowercase body and changelog' {
+    Test-Case 'vc writes a versioned lowercase body and changelog in one commit' {
         Set-Content -LiteralPath (Join-Path $workRepository 'a.txt') -Value 'seed'
         Invoke-Git @('commit', '-qam', 'v1.19.5 - seed') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'd.txt') -Value 'd'
+        $beforeCount = [int](Invoke-Git @('rev-list', '--count', 'HEAD'))
         $r = Invoke-Tool @('vc', 'fix table widths', 'bug fixes: clipped 3-digit numbers; why: numbers were cut off', '--no-push')
         Assert-Succeeds $r
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $afterCount = [int](Invoke-Git @('rev-list', '--count', 'HEAD'))
+        Assert-True ($afterCount -eq ($beforeCount + 1)) "vc should create one commit, created $($afterCount - $beforeCount)"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'fix: table widths') 'subject not conventional'
         Assert-True ($log -match 'v1\.19\.5d\b') 'small fix should map .50 to letter d'
         Assert-True ($log -match 'bug fixes:') 'bug fixes section missing'
         Assert-True ($log -notmatch 'whats new:') 'empty section was not omitted'
         Assert-True ($log -cnotmatch '[A-Z]') 'generated message has uppercase'
+        $files = (Invoke-Git @('show', '--name-only', '--format=', 'HEAD')) -join "`n"
+        Assert-True ($files -match '(?m)^d\.txt$') 'source change missing from vc commit'
+        Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in vc commit'
+        Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'state not in vc commit'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '## v1\.19\.5d \([0-9a-f]+\)') 'changelog header missing hash'
+        Assert-True ($changelog -match '(?m)^## v1\.19\.5d$') 'changelog header missing version'
+        Assert-True ($changelog -notmatch '## v[0-9]+\.[0-9]+\.[0-9]+[a-z]? \([0-9a-f]+\)') 'changelog should not carry a commit hash'
         Assert-True ($changelog -match 'bug fixes:') 'changelog section missing'
+        Assert-True ($changelog -match 'why:') 'changelog why section missing'
         Assert-True ($changelog -cnotmatch '[A-Z]') 'changelog has uppercase'
     }
     Test-Case 'vc bumps patch for one feature and auto-fills whats new' {
         Set-Content -LiteralPath (Join-Path $workRepository 'e.txt') -Value 'e'
         Assert-Succeeds (Invoke-Tool @('vc', 'add search box', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.19\.6\b') 'single feature should bump patch, not minor'
         Assert-True ($log -match 'whats new:') 'auto whats new missing'
         Assert-True ($log -match '- add search box') 'auto item missing'
@@ -240,11 +253,11 @@ try {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.29.9 - seq') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'seq1.txt') -Value '1'
         Assert-Succeeds (Invoke-Tool @('vc', 'add first panel', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.29\.10\b') 'patch did not roll to 10'
         Set-Content -LiteralPath (Join-Path $workRepository 'seq2.txt') -Value '2'
         Assert-Succeeds (Invoke-Tool @('vc', 'add second panel', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.29\.11\b') 'patch did not increment to 11'
     }
     Test-Case 'vc accumulates feature points and bumps minor at one hundred' {
@@ -253,13 +266,13 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $seedState, [System.Text.UTF8Encoding]::new($false))
         Set-Content -LiteralPath (Join-Path $workRepository 'seq3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'add first feature', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.39\.10\b') 'first feature should bump patch below threshold'
         $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
         Assert-True ([double]$state.points -eq 99.0) "expected 99.0 accumulated points, got $($state.points)"
         Set-Content -LiteralPath (Join-Path $workRepository 'seq4.txt') -Value '4'
         Assert-Succeeds (Invoke-Tool @('vc', 'add second feature', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.40\.0\b') 'second feature should reach one hundred points and bump minor'
         $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
         Assert-True ([double]$state.points -eq 3.0) "minor bump should carry 3.0 points, got $($state.points)"
@@ -270,7 +283,7 @@ try {
         [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $legacyState, [System.Text.UTF8Encoding]::new($false))
         Set-Content -LiteralPath (Join-Path $workRepository 'seq-legacy.txt') -Value 'legacy'
         Assert-Succeeds (Invoke-Tool @('vc', 'add legacy feature', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.49\.10\b') 'legacy state should reset and bump patch'
         $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
         Assert-True ([double]$state.points -eq 4.0) "legacy state should restart at 4.0 points, got $($state.points)"
@@ -279,61 +292,61 @@ try {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.10 - hotseed') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'hot1.txt') -Value '1'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten table padding', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.10d\b') 'hotfix .50 points should map to letter d'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot2.txt') -Value '2'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten table border', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.10e\b') 'repeated hotfix should advance to next letter e'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'micro fix: tighten table margin', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.10f\b') 'micro fix should advance to next letter f'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '## v2\.2\.10f \([0-9a-f]+\)') 'lettered changelog entry missing'
+        Assert-True ($changelog -match '(?m)^## v2\.2\.10f$') 'lettered changelog entry missing'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot4.txt') -Value '4'
         Assert-Succeeds (Invoke-Tool @('vc', 'add normal panel', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.11\b') 'patch after letter did not increment Z and drop letter'
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.20z - hotz') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'hot5.txt') -Value '5'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: roll over z', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.21\b') 'hotfix after z did not roll to next patch'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot6.txt') -Value '6'
         Assert-Succeeds (Invoke-Tool @('vc', 'add new panel', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.22\b') 'feature below threshold after hotfix should bump patch'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot7.txt') -Value '7'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: tighten edge', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.22d\b') 'hotfix after patch should map .50 points to letter d'
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.30g - hotg') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'hot8.txt') -Value '8'
         Assert-Succeeds (Invoke-Tool @('vc', 'hotfix: roll over g', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.31\b') 'hotfix after g did not roll to next patch'
     }
     Test-Case 'vc uses patch letters automatically for releases under one point' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.5.0 - seq') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'auto1.txt') -Value '1'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten edge', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.5\.0d\b') 'small fix .50 should map to letter d'
         Set-Content -LiteralPath (Join-Path $workRepository 'auto2.txt') -Value '2'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten border', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.5\.0e\b') 'second small fix should advance to letter e'
         Set-Content -LiteralPath (Join-Path $workRepository 'auto3.txt') -Value '3'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: tighten table layout for wrapped rows and clipped columns', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.5\.1\b') 'release worth at least one point should bump numeric patch'
     }
     Test-Case 'vc combines a numeric patch bump with the fractional letter' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.0.0 - frac') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'frac1.txt') -Value 'frac1'
         Assert-Succeeds (Invoke-Tool @('vc', 'feat: add reporting dashboard', 'whats new: six word item for reporting dashboard; bug fixes: short fix', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v3\.0\.1d\b') '6.50 points should bump patch and map .50 to letter d'
         Assert-True ($log -match 'whats new:') 'whats new section missing'
         $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
@@ -343,14 +356,14 @@ try {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.1.0 - band') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'band1.txt') -Value 'band1'
         Assert-Succeeds (Invoke-Tool @('vc', 'fix: add coverage', 'bug fixes: short fix; test: short test', '--no-push'))
-        $log = (Invoke-Git @('log', '-2', '--format=%B')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v3\.1\.0f\b') '0.75 points should map to letter f'
     }
     Test-Case 'vc keeps a conventional title short and puts section details in the body' {
         Set-Content -LiteralPath (Join-Path $workRepository 'concise.txt') -Value 'concise'
         $r = Invoke-Tool @('vc', 'feat: add search box', 'whats new: quick filter; why: faster lookup', '--no-push')
         Assert-Succeeds $r
-        $log = (Invoke-Git @('log', '-1', '--format=%B', 'HEAD~1')) -join "`n"
+        $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         $title = ($log -split "`r?`n")[0]
         Assert-True ($title -eq 'feat: add search box') "title was not concise: $title"
         Assert-True ($log -match 'whats new:\r?\n- quick filter') 'section detail missing from body'

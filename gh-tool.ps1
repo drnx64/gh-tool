@@ -1133,7 +1133,7 @@ function Get-ShortcutNumberAndRest {
 }
 
 $SHORTCUTS = @(
-    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push, open a PR, arm auto-merge (branches off main for you)' {
+    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template, one commit with changelog), push, open a PR, arm auto-merge (branches off main for you)' {
         param($Words)
         $parameters = New-ActionParameters 'versioned' $Words
         $parameters.Pr = $true
@@ -1141,11 +1141,11 @@ $SHORTCUTS = @(
         $parameters.AutoBranch = $true
         return $parameters
     }
-    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push the current branch' {
+    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template, one commit with changelog), push the current branch' {
         param($Words)
         return (New-ActionParameters 'versioned' $Words)
     }
-    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template), no push' {
+    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template, one commit with changelog), no push' {
         param($Words)
         $parameters = New-ActionParameters 'versioned' $Words
         $parameters.NoPush = $true
@@ -7587,11 +7587,14 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 
 # ---- module: 23-versioned-commit.ps1 ----
 # ----------------------------------------------------------------------------
-# vc: versioned commit template with automatic changelog entry
+# vc: versioned commit template with automatic changelog entry in the same commit
 # ----------------------------------------------------------------------------
 # Usage:  vc <subject> ["<section>: <item>; <section>: <item>"]
 # Keep the subject short, plain, and straight to the point; it becomes the commit title.
 # Put the details in the sections, which go in the body instead of the title.
+# The same sections are prepended to CHANGELOG.md and the point state is written
+# before the single commit, so the commit holds the changes, changelog, and state.
+# Changelog/state files never add points; only the body sections do.
 # Sections: breaking, whats new, bug fixes, refactor, perf, ui, deps, why,
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
@@ -8030,10 +8033,9 @@ function Format-VersionedCommitMessage {
 function Format-VersionedChangelogEntry {
     param(
         [Parameter(Mandatory)][string]$Version,
-        [Parameter(Mandatory)][string]$Hash,
         [Parameter(Mandatory)]$Sections
     )
-    $entry = "## v$Version ($Hash)"
+    $entry = "## v$Version"
     $sectionText = Format-VersionedSectionLines -Sections $Sections
     if ($sectionText) { $entry += "`n`n" + $sectionText }
     return $entry
@@ -8155,16 +8157,16 @@ function Invoke-QuickVersionedCommit {
     $progressText = "$accumulatedText/$thresholdText toward next minor"
     $bumpText = "$level bump from $previous, $pointsText points, $progressText"
     $commitMessage = Format-VersionedCommitMessage -SubjectInfo $subjectInfo -Version $version -Sections $sections
-    $changelogPreview = Format-VersionedChangelogEntry -Version $version -Hash '<hash>' -Sections $sections
+    $changelogEntry = Format-VersionedChangelogEntry -Version $version -Sections $sections
 
     if ($options.DryRun) {
         Write-LogDryRun "version v$version ($bumpText)"
         foreach ($line in ($commitMessage -split "`n")) { Write-LogDryRun "  $line" }
         Write-LogDryRun "prepend to ${CHANGELOG_FILE_NAME}:"
-        foreach ($line in ($changelogPreview -split "`n")) { Write-LogDryRun "  $line" }
+        foreach ($line in ($changelogEntry -split "`n")) { Write-LogDryRun "  $line" }
         Write-LogDryRun "write ${VERSIONED_STATE_FILE_NAME} (version v$version, $progressText)"
         $pushText = if ($options.NoPush) { 'no push (--no-push)' } else { "push '$($Context.TargetBranch)'" }
-        Write-LogDryRun "stage all, commit, update $CHANGELOG_FILE_NAME and $VERSIONED_STATE_FILE_NAME, commit 'docs(changelog): add v$version (<hash>)', $pushText"
+        Write-LogDryRun "stage all, commit changes with $CHANGELOG_FILE_NAME and $VERSIONED_STATE_FILE_NAME in one commit, $pushText"
         Complete-Step -Context $Context -Name $stepName -Detail "v$version planned"
         return
     }
@@ -8177,6 +8179,8 @@ function Invoke-QuickVersionedCommit {
             $Context.TargetBranch = $options.Branch
         }
     }
+    Update-VersionedChangelogFile -Root $root -Section $changelogEntry
+    Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
     $options.All = $true
     $options.Message = $commitMessage
     Invoke-Staging -Context $Context
@@ -8189,16 +8193,6 @@ function Invoke-QuickVersionedCommit {
         $mainHash = [string](Get-GitOutputOrNull -Arguments @('rev-parse', '--short', 'HEAD') -WorkingDirectory $root)
     }
 
-    $changelogEntry = Format-VersionedChangelogEntry -Version $version -Hash $mainHash -Sections $sections
-    Update-VersionedChangelogFile -Root $root -Section $changelogEntry
-    Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
-    Invoke-GitMutation -Context $Context -Arguments @('add', '--', $CHANGELOG_FILE_NAME, $VERSIONED_STATE_FILE_NAME) -Operation 'Staging the changelog' | Out-Null
-
-    $options.Message = "docs(changelog): add v$version ($mainHash)`n`nv$version`n`nwhy:`n- record the changelog entry for $mainHash"
-    $options.SkipChecks = $true
-    Invoke-Commit -Context $Context
-    $changelogHash = [string]$Context.CommitHash
-
     if (-not $options.NoPush) {
         Invoke-BranchPush -Context $Context
     }
@@ -8207,15 +8201,15 @@ function Invoke-QuickVersionedCommit {
     }
 
     Show-VersionedMessageBlock -Title "v$version ($bumpText)" -Text $commitMessage
-    Show-VersionedMessageBlock -Title "changelog v$version ($mainHash)" -Text $changelogEntry
+    Show-VersionedMessageBlock -Title "changelog v$version" -Text $changelogEntry
     Write-Host ''
     Write-Host "  commit       $mainHash" -ForegroundColor Green
-    Write-Host "  changelog    $changelogHash"
+    Write-Host "  files        changes + $CHANGELOG_FILE_NAME + $VERSIONED_STATE_FILE_NAME (one commit)"
     Complete-Step -Context $Context -Name $stepName -Detail "v$version ($mainHash)"
 }
 
 Register-QuickAction -Name 'versioned' -Handler 'Invoke-QuickVersionedCommit' -Scope 'repo'
-Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned commit: short plain title, details in body sections, auto vX.Y.Z[letter], changelog with hash, push (--no-push keeps local)' {
+Register-ShortcutEntry (New-ShortcutEntry 'vc' 'Ship and commit' 'vc <subject> [section: item; ...]' 'versioned single commit: short plain title, body sections also in changelog, auto vX.Y.Z[letter], push (--no-push keeps local)' {
         param($Words)
         return (New-ActionParameters 'versioned' $Words)
     })

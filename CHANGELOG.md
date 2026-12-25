@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.1.6d ]
+
+**⬩ bug fixes**
+
+- keep changelog, point state, and changes in one vc commit
+
+**⬩ why**
+
+- separate changelog commits duplicated history
+
+**⬩ test**
+
+- assert one commit contains code, changelog, and state
+
+---
+
 ## [ v0.1.5f ]
 
 **⬩ whats new**

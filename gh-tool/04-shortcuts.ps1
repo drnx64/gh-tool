@@ -59,7 +59,7 @@ function Get-ShortcutNumberAndRest {
 }
 
 $SHORTCUTS = @(
-    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push, open a PR, arm auto-merge (branches off main for you)' {
+    New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template, one commit with changelog), push, open a PR, arm auto-merge (branches off main for you)' {
         param($Words)
         $parameters = New-ActionParameters 'versioned' $Words
         $parameters.Pr = $true
@@ -67,11 +67,11 @@ $SHORTCUTS = @(
         $parameters.AutoBranch = $true
         return $parameters
     }
-    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template), push the current branch' {
+    New-ShortcutEntry 'c' 'Ship and commit' 'c [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template, one commit with changelog), push the current branch' {
         param($Words)
         return (New-ActionParameters 'versioned' $Words)
     }
-    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template), no push' {
+    New-ShortcutEntry 'cm' 'Ship and commit' 'cm [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit locally (vc template, one commit with changelog), no push' {
         param($Words)
         $parameters = New-ActionParameters 'versioned' $Words
         $parameters.NoPush = $true

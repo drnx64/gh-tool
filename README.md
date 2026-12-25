@@ -391,7 +391,7 @@ Every commit uses the mandatory versioned `vc` template: a conventional title, a
 
 ### Versioned commits (`vc`) with automatic changelog
 
-`vc` calculates the next version, writes a short, plain commit title, puts the details in the body sections, commits your changes, adds an entry to `CHANGELOG.md`, commits that too, and pushes both commits. Keep the subject short and straight to the point; put the detail in the section arguments so it lands in the body instead of the title.
+`vc` calculates the next version, writes a short, plain commit title, puts the details in the body sections, writes the same version and sections into `CHANGELOG.md` plus the point state, commits everything in one commit, and pushes. Keep the subject short and straight to the point; put the detail in the section arguments so it lands in the body instead of the title. The generated changelog entry does not add points.
 
 Simple patch fix:
 
@@ -411,13 +411,13 @@ Preview without changing anything:
 .\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run
 ```
 
-Keep the commits local:
+Keep the commit local:
 
 ```powershell
 .\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers" --no-push
 ```
 
-Hotfix letter version (`v1.2.10` -> `v1.2.10a` -> `v1.2.10b`):
+Hotfix letter version (`v1.2.10` -> `v1.2.10d` -> `v1.2.10e` for 0.50 points each):
 
 ```powershell
 .\gh-tool.ps1 vc "hotfix: fix clipped total column" "hotfix: total was cut off on narrow screens" --no-push
@@ -439,7 +439,8 @@ Version rules used by `vc` (point-based, so small changes do not skip `Z`):
 - **Z (patch):** any normal release worth **1.0 or more points** below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens). Whole-point releases drop the letter; fractional releases keep the numeric bump and add the fraction letter.
 - **letter (patch letter):** the fractional part of the release points selects a letter: `a` 0.01-0.14, `b` 0.15-0.28, `c` 0.29-0.42, `d` 0.43-0.56, `e` 0.57-0.70, `f` 0.71-0.85, `g` 0.86-0.99. A fractional release under 1.0 point keeps the current patch and takes its band letter (`0.50 -> d`, `0.63 -> e`). If that letter is not newer than the current one, advance to the next letter; after `g` (or a legacy higher letter), roll to the next patch Z. Explicit `hotfix:`/`micro fix:` always uses a letter.
 - **Examples:** `0.50` points -> `v1.2.3d`; `0.63` points -> `v1.2.3e`; `6.38` points -> `v1.2.4c`; `2.00` points -> `v1.2.4`.
-- The point state is committed with `CHANGELOG.md`; if the latest version changes outside `vc`, or the threshold/state format changes, accumulation resets.
+- The commit body, `CHANGELOG.md` entry (`## vX.Y.Z[letter]` plus the same sections), and `.gh-tool-version.json` point state are all in the same `vc` commit. If the latest version changes outside `vc`, or the threshold/state format changes, accumulation resets.
+- Only the populated body sections add points; writing or updating the changelog never adds points.
 - Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
 
 ### Branches and history
