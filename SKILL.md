@@ -159,7 +159,7 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry. Auto `vX.Y.Z[letter]`, lowercase template body, point state updated in the same commit (changelog adds no points), then push. `--no-push` keeps the commit local. |
+| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**✦ section**` blocks, no hash, `---` separators). Auto version, lowercase template body, point state updated in the same commit (changelog adds no points), then push. `--no-push` keeps the commit local. |
 
 ### Look around (read-only)
 
@@ -435,7 +435,25 @@ Use semantic versioning when the project maintains releases: `MAJOR.MINOR.PATCH`
 
 Points accumulate in `.gh-tool-version.json` at the repo root and reset if the latest version changes outside `vc` or the threshold/state format changes.
 
-The `vc` verb is the mandatory commit workflow: `c`, `cm`, and `sh` all route through it, and any other commit body must match its template. It detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. It prepends the same version and populated sections to `CHANGELOG.md` as `## vX.Y.Z[letter]` and writes the point state before committing all of it in that one `vc` commit; the changelog and state don't add points. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+The `vc` verb is the mandatory commit workflow: `c`, `cm`, and `sh` all route through it, and any other commit body must match its template. It detects the latest version from `CHANGELOG.md` or commit history, adds the release points, bumps according to the rules above, and writes a concise title from the subject while putting the detailed items in the body under only the populated sections (`breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`). Keep the subject short, plain, and straight to the point; put details in the section arguments, never the title. The generated body is strictly lowercase with `vX.Y.Z[letter]`. It prepends the same version and populated sections to `CHANGELOG.md` and writes the point state before committing all of it in that one `vc` commit; the changelog and state don't add points. A release worth under 1.0 point bumps the patch letter automatically; trigger one explicitly with `hotfix: ...`, `micro fix: ...`, or a `hotfix:` section label.
+
+Default `CHANGELOG.md` template (follow the user's own changelog template instead when they provide one):
+
+```markdown
+# **≡ CHANGELOG**
+
+---
+
+## [ vX.Y.Z[letter] ]
+
+**✦ section**
+
+- item
+
+---
+```
+
+No commit hash is embedded because the changelog entry lives in the same commit. Keep the header, `---` separators, bracketed version heading, `**✦ section**` labels, and lowercase section items consistent for every new entry.
 
 Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10d`, `1.2.10g`, `2.0.0`.
 

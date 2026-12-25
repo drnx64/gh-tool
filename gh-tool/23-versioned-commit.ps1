@@ -7,6 +7,14 @@
 # The same sections are prepended to CHANGELOG.md and the point state is written
 # before the single commit, so the commit holds the changes, changelog, and state.
 # Changelog/state files never add points; only the body sections do.
+# Default changelog template (unless the user requests another template):
+#   # **<equiv> CHANGELOG**
+#   ---
+#   ## [ vX.Y.Z[letter] ]
+#   **<star> section**
+#   - item
+#   ---
+# No commit hash is embedded because the changelog lives in the same commit.
 # Sections: breaking, whats new, bug fixes, refactor, perf, ui, deps, why,
 #           test, known issues, next. Empty sections are omitted.
 # The version (vX.Y.Z[letter]) is calculated from the latest version in
@@ -43,6 +51,8 @@ $VERSIONED_POINT_RANGES = [ordered]@{
     'test'      = @(0.25, 0.5)
 }
 $VERSIONED_STATE_FILE_NAME = '.gh-tool-version.json'
+$VERSIONED_CHANGELOG_HEADING = '# **' + [char]0x2261 + ' CHANGELOG**'
+$VERSIONED_CHANGELOG_STAR = [string][char]0x2726
 $VERSIONED_SECTION_ALIASES = @{
     'breaking'         = 'breaking'
     'breaking change'  = 'breaking'
@@ -447,10 +457,16 @@ function Format-VersionedChangelogEntry {
         [Parameter(Mandatory)][string]$Version,
         [Parameter(Mandatory)]$Sections
     )
-    $entry = "## v$Version"
-    $sectionText = Format-VersionedSectionLines -Sections $Sections
-    if ($sectionText) { $entry += "`n`n" + $sectionText }
-    return $entry
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add("## [ v$Version ]")
+    foreach ($name in $VERSIONED_SECTION_ORDER) {
+        if (-not $Sections.Contains($name) -or $Sections[$name].Count -eq 0) { continue }
+        $lines.Add('')
+        $lines.Add("**${VERSIONED_CHANGELOG_STAR} ${name}**")
+        $lines.Add('')
+        foreach ($item in $Sections[$name]) { $lines.Add("- $item") }
+    }
+    return ($lines -join "`n")
 }
 
 function Update-VersionedChangelogFile {
@@ -461,14 +477,27 @@ function Update-VersionedChangelogFile {
     $path = Join-Path $Root $CHANGELOG_FILE_NAME
     $existing = if (Test-Path -LiteralPath $path -PathType Leaf) { [System.IO.File]::ReadAllText($path) } else { '' }
     $body = $existing
-    if ($body -match '^\s*#\s*changelog[^\r\n]*(?:\r?\n)+') {
+    if ($body -match '(?is)^\s*#\s+[^\r\n]*changelog[^\r\n]*(?:\r?\n)+') {
         $body = $body.Substring($Matches[0].Length)
     }
-    elseif ($body -match '^\s*#\s*changelog[^\r\n]*') {
+    elseif ($body -match '(?is)^\s*#\s+[^\r\n]*changelog[^\r\n]*') {
         $body = $body.Substring($Matches[0].Length).TrimStart("`r", "`n")
     }
-    $text = "# changelog`n`n" + $Section + "`n`n" + $body
-    [System.IO.File]::WriteAllText($path, $text.TrimEnd() + "`n", [System.Text.UTF8Encoding]::new($false))
+    $body = $body.Trim()
+    while ($body -match '(?s)^---[ \t]*(?:\r?\n)+') {
+        $body = $body.Substring($Matches[0].Length).TrimStart()
+    }
+    $body = $body.TrimEnd()
+    $chunks = [System.Collections.Generic.List[string]]::new()
+    $chunks.Add($VERSIONED_CHANGELOG_HEADING)
+    $chunks.Add('---')
+    $chunks.Add($Section.Trim())
+    if ($body) {
+        $chunks.Add('---')
+        $chunks.Add($body)
+    }
+    $text = ($chunks -join "`n`n") + "`n"
+    [System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
 function Show-VersionedMessageBlock {

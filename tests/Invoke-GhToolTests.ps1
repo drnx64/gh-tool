@@ -233,11 +233,13 @@ try {
         Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in vc commit'
         Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'state not in vc commit'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '(?m)^## v1\.19\.5d$') 'changelog header missing version'
-        Assert-True ($changelog -notmatch '## v[0-9]+\.[0-9]+\.[0-9]+[a-z]? \([0-9a-f]+\)') 'changelog should not carry a commit hash'
-        Assert-True ($changelog -match 'bug fixes:') 'changelog section missing'
-        Assert-True ($changelog -match 'why:') 'changelog why section missing'
-        Assert-True ($changelog -cnotmatch '[A-Z]') 'changelog has uppercase'
+        $equiv = [string][char]0x2261
+        $star = [string][char]0x2726
+        $expectedChangelog = "# **$equiv CHANGELOG**`n`n---`n`n## [ v1.19.5d ]`n`n**$star bug fixes**`n`n- clipped 3-digit numbers`n`n**$star why**`n`n- numbers were cut off`n"
+        Assert-True ($changelog -eq $expectedChangelog) "changelog does not match template: $changelog"
+        Assert-True ($changelog -notmatch '## \[[^\]]*\] .*[0-9a-f]{7}') 'changelog should not carry a commit hash'
+        $changelogBody = (@($changelog -split "`n") | Select-Object -Skip 1) -join "`n"
+        Assert-True ($changelogBody -cnotmatch '[A-Z]') 'changelog body has uppercase'
     }
     Test-Case 'vc bumps patch for one feature and auto-fills whats new' {
         Set-Content -LiteralPath (Join-Path $workRepository 'e.txt') -Value 'e'
@@ -303,7 +305,9 @@ try {
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v2\.2\.10f\b') 'micro fix should advance to next letter f'
         $changelog = Get-Content -LiteralPath (Join-Path $workRepository 'CHANGELOG.md') -Raw
-        Assert-True ($changelog -match '(?m)^## v2\.2\.10f$') 'lettered changelog entry missing'
+        Assert-True ($changelog -match '(?m)^## \[ v2\.2\.10f \]$') 'lettered changelog entry missing'
+        Assert-True ($changelog -match '(?m)^## \[ v2\.2\.10e \]$') 'previous changelog entry missing'
+        Assert-True ($changelog -match '(?m)^---$') 'changelog separator missing'
         Set-Content -LiteralPath (Join-Path $workRepository 'hot4.txt') -Value '4'
         Assert-Succeeds (Invoke-Tool @('vc', 'add normal panel', '--no-push'))
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"

@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.2.0a ]
+
+**⬩ whats new**
+
+- format changelog entries with bracketed versions, star sections, and separators
+
+**⬩ bug fixes**
+
+- migrate existing changelog entries to the template
+
+**⬩ test**
+
+- assert generated changelog matches the template
+
+---
+
 ## [ v0.1.6d ]
 
 **⬩ bug fixes**
