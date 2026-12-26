@@ -6,6 +6,7 @@ function Invoke-ReviewWorkflow {
     $options = $Context.Options
 
     if ($options.PrStatus) { Show-PullRequestStatus -Context $Context }
+    elseif ($options.Checks) { Show-PullRequestChecks -Context $Context }
     elseif ($options.Watch) { Wait-ForPullRequestChecks -Context $Context }
     elseif ($options.Base) { Set-PullRequestBase -Context $Context }
     elseif ($options.UpdateBranch) { Update-PullRequestBranch -Context $Context }
@@ -194,7 +195,11 @@ function Wait-ForPullRequestChecks {
 
     if ($options.DryRun) {
         Write-LogDryRun "poll pull request checks every $CHECK_POLL_INTERVAL_SECONDS s for up to $($options.Timeout) s"
-        Complete-Step -Context $Context -Name $stepName -Detail 'would wait for the checks to finish'
+        if (Get-Command Set-GhResult -ErrorAction SilentlyContinue) {
+            $targetNumber = if ($options.PrNumber -gt 0) { $options.PrNumber } else { $null }
+            Set-GhResult -Verb 'pr watch' -Data ([ordered]@{ prNumber = $targetNumber; watched = $false; timeout = $options.Timeout }) -Next 'gh-tool pr --checks'
+        }
+        Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Planned' -Detail 'would wait for the checks to finish'
         return
     }
 
@@ -220,6 +225,9 @@ function Wait-ForPullRequestChecks {
     }
 
     Add-ReportLink -Report $Context.Report -Label 'Pull Request' -Url $pullRequest.html_url
+    if (Get-Command Set-GhResult -ErrorAction SilentlyContinue) {
+        Set-GhResult -Verb 'pr watch' -Data ([ordered]@{ prNumber = $number; sha = [string]$pullRequest.head.sha; total = $rollup.Total; passed = $rollup.Passed; pending = $rollup.Pending; failed = $rollup.Failed; merged = [bool]$pullRequest.merged }) -Next "gh-tool pr --checks $number"
+    }
     if ($rollup.Total -eq 0) {
         Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Skipped' -Detail "#$number reports no checks"
         return

@@ -7,6 +7,7 @@ function Invoke-GitHubTool {
         [Parameter(Mandatory)]$Report
     )
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $script:GhCacheTtl = if ($Options.CacheTtl) { [int]$Options.CacheTtl } else { 0 }
     try {
         $Report.CurrentStep = 'Validate options'
         Resolve-AutomaticMessage -Options $Options
@@ -224,7 +225,7 @@ function Test-GitHubApiRequired {
 
 function Test-AnyReviewActionRequested {
     param([Parameter(Mandatory)]$Options)
-    return [bool]($Options.PrStatus -or $Options.Watch -or $Options.Base -or $Options.UpdateBranch)
+    return [bool]($Options.PrStatus -or $Options.Checks -or $Options.Watch -or $Options.Base -or $Options.UpdateBranch)
 }
 
 function Get-ReviewViolations {
@@ -233,13 +234,14 @@ function Get-ReviewViolations {
 
     $verbs = [System.Collections.Generic.List[string]]::new()
     if ($Options.PrStatus) { $verbs.Add('-PrStatus') }
-    if ($Options.Watch) { $verbs.Add('-Watch') }
+    if ($Options.Checks) { $verbs.Add('-Checks') }
+    if ($Options.Watch -and -not $Options.Checks) { $verbs.Add('-Watch') }
     if ($Options.Base) { $verbs.Add('-Base') }
     if ($Options.UpdateBranch) { $verbs.Add('-UpdateBranch') }
 
     if ($verbs.Count -ne 1) {
         $found = if ($verbs.Count -eq 0) { 'none' } else { $verbs -join ', ' }
-        $violations.Add("Pull request review runs one action at a time; got $found. Choose one of -PrStatus, -Watch, -Base, -UpdateBranch.")
+        $violations.Add("Pull request review runs one action at a time; got $found. Choose one of -PrStatus, -Checks, -Watch, -Base, -UpdateBranch.")
         return $violations
     }
 

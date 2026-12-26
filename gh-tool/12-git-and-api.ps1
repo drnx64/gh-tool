@@ -89,15 +89,88 @@ function Invoke-GitHubMutation {
         [Parameter(Mandatory)]$Context,
         [Parameter(Mandatory)][ValidateSet('Post', 'Patch', 'Put', 'Delete')][string]$Method,
         [Parameter(Mandatory)][string]$Endpoint,
-        [hashtable]$Body = @{},
+        [object]$Body = $null,
         [Parameter(Mandatory)][string]$Operation
     )
+    $hasBody = $null -ne $Body -and -not ($Body -is [hashtable] -and $Body.Count -eq 0) -and -not ($Body -is [string] -and [string]::IsNullOrWhiteSpace($Body))
     if ($Context.Options.DryRun) {
-        Write-LogDryRun ('{0} {1}/{2} {3}' -f $Method.ToUpper(), $GITHUB_API_BASE_URL, $Endpoint, ($Body | ConvertTo-Json -Compress))
+        $bodyText = ''
+        if ($hasBody) {
+            if ($Body -is [string]) { $bodyText = $Body } else { $bodyText = ($Body | ConvertTo-Json -Depth 10 -Compress) }
+        }
+        $dryLine = ('{0} {1}/{2} {3}' -f $Method.ToUpper(), $GITHUB_API_BASE_URL, $Endpoint.TrimStart('/'), $bodyText).TrimEnd()
+        Write-LogDryRun $dryLine
         return $null
     }
-    if ($Body.Count -eq 0) { return Invoke-GitHubApi -Method $Method -Endpoint $Endpoint -Token $Context.Token.Value -Operation $Operation }
+    if (-not $hasBody) { return Invoke-GitHubApi -Method $Method -Endpoint $Endpoint -Token $Context.Token.Value -Operation $Operation }
     return Invoke-GitHubApi -Method $Method -Endpoint $Endpoint -Body $Body -Token $Context.Token.Value -Operation $Operation
+}
+
+$script:GhCacheTtl = 0
+$script:GhLastError = $null
+$script:GhLastErrorHint = $null
+$script:GhRateLimitWarned = $false
+
+function Get-GitHubCachePath {
+    return (Join-Path $script:ToolDirectoryPath 'gh-tool.cache.json')
+}
+
+function Get-GitHubCacheKey {
+    param([Parameter(Mandatory)][string]$Endpoint, [Parameter(Mandatory)][string]$Token)
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Token)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = [System.BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').Substring(0, 16) }
+    finally { $sha.Dispose() }
+    return "$hash|$Endpoint"
+}
+
+function Read-GitHubCache {
+    param([Parameter(Mandatory)][string]$Key)
+    if ($script:GhCacheTtl -le 0) { return $null }
+    try {
+        $path = Get-GitHubCachePath
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
+        $all = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+        $entry = Get-OptionalProperty -InputObject $all -Name 'entries'
+        if ($null -eq $entry) { return $null }
+        $value = Get-OptionalProperty -InputObject $entry -Name $Key
+        if ($null -eq $value) { return $null }
+        $expires = [double](Get-OptionalProperty -InputObject $value -Name 'expires')
+        if ($expires -le [double][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) { return $null }
+        return [string](Get-OptionalProperty -InputObject $value -Name 'content')
+    }
+    catch { return $null }
+}
+
+function Save-GitHubCache {
+    param([Parameter(Mandatory)][string]$Key, [Parameter(Mandatory)][AllowEmptyString()][string]$Content)
+    if ($script:GhCacheTtl -le 0) { return }
+    try {
+        $path = Get-GitHubCachePath
+        $entries = @{}
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            try {
+                $existing = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
+                $existingEntries = Get-OptionalProperty -InputObject $existing -Name 'entries'
+                if ($existingEntries) {
+                    foreach ($property in $existingEntries.PSObject.Properties) { $entries[$property.Name] = $property.Value }
+                }
+            }
+            catch { }
+        }
+        $now = [double][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $keep = @{}
+        foreach ($name in $entries.Keys) {
+            $entry = $entries[$name]
+            $expires = [double](Get-OptionalProperty -InputObject $entry -Name 'expires')
+            if ($expires -gt $now -and $name -ne $Key) { $keep[$name] = $entry }
+            if ($keep.Count -ge 100) { break }
+        }
+        $keep[$Key] = @{ expires = ($now + [double]$script:GhCacheTtl); content = $Content }
+        $json = (@{ version = 1; entries = $keep } | ConvertTo-Json -Depth 5)
+        [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
+    }
+    catch { }
 }
 
 $script:GitHubRateLimit = $null
@@ -136,6 +209,10 @@ function Update-GitHubRateLimit {
         Limit     = $limit
         Reset     = [string]($resetValues | Select-Object -First 1)
     }
+    if ($limit -gt 0 -and ($remaining / [double]$limit) -lt 0.10 -and -not $script:GhRateLimitWarned) {
+        $script:GhRateLimitWarned = $true
+        Write-LogWarning "GitHub API rate limit is low: $remaining/$limit remaining."
+    }
 }
 
 function Get-GitHubRateLimitText {
@@ -157,11 +234,21 @@ function Invoke-GitHubApi {
         [Parameter(Mandatory)][string]$Endpoint,
         [Parameter(Mandatory)][string]$Token,
         [Parameter(Mandatory)][string]$Operation,
-        [hashtable]$Body
+        [object]$Body = $null
     )
+    $cleanEndpoint = $Endpoint.TrimStart('/')
+    $cacheKey = $null
+    if ($Method -eq 'Get' -and $script:GhCacheTtl -gt 0) {
+        $cacheKey = Get-GitHubCacheKey -Endpoint $cleanEndpoint -Token $Token
+        $cached = Read-GitHubCache -Key $cacheKey
+        if ($null -ne $cached -and $cached -ne '') {
+            Write-LogDebug "cache hit GET $cleanEndpoint"
+            return ($cached | ConvertFrom-Json)
+        }
+    }
     $request = @{
         Method          = $Method
-        Uri             = "$GITHUB_API_BASE_URL/$Endpoint"
+        Uri             = "$GITHUB_API_BASE_URL/$cleanEndpoint"
         TimeoutSec      = $GITHUB_API_TIMEOUT_SECONDS
         ErrorAction     = 'Stop'
         UseBasicParsing = $true
@@ -172,8 +259,10 @@ function Invoke-GitHubApi {
             'X-GitHub-Api-Version' = $GITHUB_API_VERSION
         }
     }
-    if ($Body) {
-        $request.Body = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 5 -Compress))
+    $hasBody = $null -ne $Body -and -not ($Body -is [hashtable] -and $Body.Count -eq 0) -and -not ($Body -is [string] -and [string]::IsNullOrWhiteSpace($Body))
+    if ($hasBody) {
+        $bodyText = if ($Body -is [string]) { $Body } else { $Body | ConvertTo-Json -Depth 10 -Compress }
+        $request.Body = [System.Text.Encoding]::UTF8.GetBytes($bodyText)
         $request.ContentType = 'application/json; charset=utf-8'
     }
 
@@ -186,6 +275,7 @@ function Invoke-GitHubApi {
             Update-GitHubRateLimit -Response $response
             $content = [string]$response.Content
             if ([string]::IsNullOrWhiteSpace($content)) { return $null }
+            if ($cacheKey) { Save-GitHubCache -Key $cacheKey -Content $content }
             return ($content | ConvertFrom-Json)
         }
         catch {
@@ -205,9 +295,10 @@ function Invoke-GitHubApi {
 
 function Get-OptionalProperty {
     param(
-        [Parameter(Mandatory)]$InputObject,
+        [Parameter(Mandatory)][AllowNull()]$InputObject,
         [Parameter(Mandatory)][string]$Name
     )
+    if ($null -eq $InputObject) { return $null }
     $property = $InputObject.PSObject.Properties[$Name]
     if ($property) { return $property.Value }
     return $null

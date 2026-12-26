@@ -20,16 +20,16 @@ If the script and this skill disagree, trust the script (see its `h` cheat sheet
 
 ## Part 1: Using gh-tool.ps1 (mandatory workflow)
 
-**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 2.6.0 or newer, modular)
+**Location:** `C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1` (version 3.0.0 or newer, modular)
 
 **Folder layout** (everything shares one root, `C:\Users\ADMIN\Projects\.opencode\gh-tool\`):
 
 - `gh-tool.ps1`: the entry file. Always call this one, never a module. It holds the help block, the parameters, and the module loader.
-- `gh-tool\` (inside that root): the numbered modules `01-…` to `24-…`. They must stay next to `gh-tool.ps1`. A missing module stops the script with a clear error.
+- `gh-tool\` (inside that root): the numbered modules `01-…` to `29-…`. They must stay next to `gh-tool.ps1`. A missing module stops the script with a clear error.
 - `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`: created by the tool in the same root. They hold PATs, settings and undo history. Never read, print or commit them.
 - Optional: `build-single-file.ps1` (bundles everything into one script) and `tests\Invoke-GhToolTests.ps1` (offline tests).
 
-Use it for staging, committing, pushing, branching, pull requests, issues, tags, releases, status, log, diff, sync, stash, rebase, merge, repository creation, and account selection. Do not run raw `git add`, `git commit`, `git push`, `git tag`, `gh pr create`, or similar mutating commands for anything the script covers.
+Use it for staging, committing, pushing, branching, pull requests, issues, tags, releases, workflow runs, checks, labels, milestones, Projects v2, secrets/variables, search, raw API, status, log, diff, sync, stash, rebase, merge, repository creation, and account selection. Do not run raw `git add`, `git commit`, `git push`, `git tag`, `gh pr create`, `gh run`, `gh release`, `gh secret`, `gh variable`, or similar mutating commands for anything the script covers.
 
 ### 1. First run: what to do once per session and once per machine
 
@@ -42,7 +42,7 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 **Health check:** if anything behaves oddly (missing token, wrong account, launcher, git too old), run `dr`. It checks PowerShell, git, modules, accounts, PAT storage, the GitHub API, the launcher and the current repository, and prints what to fix.
 
-**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review`, `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog), `24-skill` (`skill` list/install/path), `25-init-wizard` (`in` prompts), `26-accounts-backup` (`ab`), `27-hooks` (`hk`), `28-worktrees` (`gw`). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
+**Deeper reading (only when needed):** the entry file is short and only has the help. The code is in the `gh-tool\` modules folder. If a call is rejected, a flag combination is unclear, or you need to know exactly what a step does, search the modules folder and read only that function. Module map: `04-shortcuts` (verbs, help), `05-run-and-validation`, `06-accounts`, `08-workflow-steps` (commit, push, PR, tag), `09-inspect`, `10-review` (PR status, checks, watch), `11-status-and-report` (summary, structured output hook), `12-git-and-api` (API, retries, cache, rate-limit headers), `13-support-safety` (state, secret scan), `14`/`15` (quick actions and handlers), `16-repo-config`, `17-undo-journal`, `18-release-bump`, `19-picker-stack-multirepo`, `20-commit-and-pr-helpers`, `21-doctor-and-update`, `22-register-extra-verbs`, `23-versioned-commit` (`vc` versioned commit template and changelog), `24-skill` (`skill` list/install/path), `25-init-wizard` (`in` prompts), `26-accounts-backup` (`ab`), `27-hooks` (`hk`), `28-worktrees` (`gw`), `29-platform` (`run`, `checks`, `release`, `labels`, `milestones`, `projects`, `secrets`, `vars`, `search`, `api`, JSON/compact output). Usual places: the validation functions (`Get-OptionViolations`, `Get-InspectViolations`, `Get-ReviewViolations`, `Get-AccountViolations`, `Get-QuickViolations`), `Test-ShouldPushBranch` (decides whether a push happens), and the `$SHORTCUTS` table (what each verb maps to). Do not guess. Read the relevant module in full when behavior is still unclear after that.
 
 **First run of the tool itself (the `g` launcher offer):**
 
@@ -75,8 +75,17 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 | Flag | Effect |
 |---|---|
-| `--dry-run` | Print everything, change nothing. |
+| `--dry-run` | Print everything (exact git, REST, or CLI call), change nothing. Safe on every verb. |
 | `--yes` (`-y`) | Confirm destructive actions without prompting. Needs the user's approval (section 6). |
+| `--json` | Emit one stable JSON envelope on stdout: `ok`, `verb`, `data`, `warnings`, `dryRun`, `suggestedNextCommand`, `fields`; failures set `error.message`/`error.hint`. Existing logs are suppressed. |
+| `--compact` | TOON-like compact line output for agents instead of JSON. |
+| `--cache-ttl <seconds>` | Optional read-only GET cache in `gh-tool.cache.json` (keyed by endpoint + hashed token, max 100 entries). Never used for mutations or dry runs. |
+| `--timeout <seconds>` | Watch timeout for `run watch`, `checks --watch`, `pr --watch`. |
+| `--ref <ref>` | Workflow ref or commit ref for `run dispatch`, `run list`, `checks`. |
+| `--inputs key=value` | Repeatable workflow dispatch inputs. |
+| `--method <verb>` / `--body <json>` | HTTP method/body for raw `api`. |
+| `--org <name>` / `--owner <login>` | Organisation or user scope for secrets/vars/projects/search. |
+| `--title`, `--notes`, `--description`, `--color`, `--value`, `--checks`, `--prerelease`, `--due-on`, `--new-name` | Verb-specific fields for releases, labels, milestones, secrets, variables, checks, PRs. |
 | `--account <id>` | Act as that account for this run only. |
 | `--branch <name>` | Target branch. |
 | `--draft` | Open the PR as a draft. Drops auto-merge. |
@@ -118,8 +127,8 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 ### 6. Authorization
 
-- **Covered by the standing instruction (no need to ask each time):** every read-only look (`st`, `lo`, `df`, `bl`, `sl`, `cf`, `sc`, `pv`, `wf`, `il`, `rp`, `ver`, `cfg` with no value, `h`, `dr`, `oo list`, `mr`, `sk` with no name, `up`), staging the files for your task, committing, and pushing without force to the current or a new branch, after you reviewed status and diff. That is `c`, `cm`, `br`, `ck`, `ss`, `sp`, `us`, `sy`, `pl`.
-- **Use only when the user's request calls for it:** `pr`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`, `skill install`.
+- **Covered by the standing instruction (no need to ask each time):** every read-only look (`st`, `lo`, `df`, `bl`, `sl`, `cf`, `sc`, `pv`, `wf`, `il`, `rp`, `ver`, `cfg` with no value, `h`, `dr`, `oo list`, `mr`, `sk` with no name, `up`, `run list/view/logs`, `checks`, `pr --checks`, `release list/view`, `labels list`, `milestones list/view`, `projects list/view`, `secrets list`, `vars list/view`, `search`, `api` GET), staging the files for your task, committing, and pushing without force to the current or a new branch, after you reviewed status and diff. That is `c`, `cm`, `br`, `ck`, `ss`, `sp`, `us`, `sy`, `pl`.
+- **Use only when the user's request calls for it:** `pr`, `pr --watch`, `--draft`, `is` (issue), `tg`, `rel`, `co`, `lb`, `rr`, `ub`, `bs`, `cx`, `ro`, `in`, `cn`, `fk`, `gi`, `ig`, `lc`, `wt`, `rn`, `rb`, `rv`, `un`, `oo`, `sk <name>`, `sk sync`, `cf mine|theirs`, `skill install`, `release`, `labels`, `milestones`, `projects`, `vars set/delete`. `secrets set` uses the PAT/gh CLI and should only run on explicit request; never echo the value.
 - **Needs explicit approval each time:** `sh` (arms auto-merge), `mg` (merges and deletes the branch), `--auto-merge`, `-f` / `--force`, `am`, `rs` and any `--yes`, `bd`, `cl`, `rd`, `vs` (changes visibility), `pg`, `--allow-secrets`, `--allow-large`, `--skip-checks`, `bp` (pushes, tags and publishes a release), `up --apply`, `setup.ps1 -Update`, `setup.ps1 -Uninstall`, `--amend` of a pushed commit, and anything else listed under Part 3.5. The script's own confirmation does not replace the user's approval.
 - **Never, unless the user asks:** `at` (prompts for a PAT), `ar`, `an`, `au`, `aa`, `ae`, `ab`, `ap` (changes which identity acts), `ins`, `hk install`, `hk remove`, `gw remove`, `gw remove --force`, `cfg <key> <value>`.
 
@@ -279,7 +288,71 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `up [url] [--apply]` | Look for a newer version at the `cfg updateUrl` address (https only). Without `--apply` it only reports. `up --apply` downloads the new release, replaces the tool files, keeps `gh-accounts.json`, `gh-tool.state.json` and `gh-tool.journal.json`, and re-patches `SKILL.md`. The tool also checks on the first use each calendar day (once per day, remembered in `gh-tool.state.json`) and asks `Update now? [Y/n]` (Enter = yes) before updating; explicit `up` always checks. |
 | `skill [list\|install\|path] [target]` | `list` shows OpenCode, Claude Code and Codex skill locations and whether each is installed. `install [opencode\|claude\|codex\|all]` copies the patched `SKILL.md` there. `path [target]` prints the source or target path. `list` and `path` are read-only. |
 
-Help aliases: `help`, `--help`, `-h` all behave like `h`. Running the script with no arguments in a terminal shows the cheat sheet and opens a small `g` prompt for the human. An agent never uses it.
+Help aliases: `help`, `--help`, `-h` all behave like `h`. `h <verb>` (or `help <verb>`) prints usage, summary, copy-ready examples, and required token scopes. Running the script with no arguments in a terminal shows the cheat sheet and opens a small `g` prompt for the human. An agent never uses it.
+
+### Workflows and checks
+
+| Verb | What it does |
+|---|---|
+| `run list [--branch <name>] [--ref <ref>]` | List recent Actions workflow runs. |
+| `run view <run-id>` | Show one run with its jobs and conclusions. |
+| `run logs <run-id>` | Read or extract the run logs (downloads the log archive when GitHub returns a ZIP). |
+| `run dispatch <workflow> [--ref <ref>] [--inputs k=v ...]` | Trigger a `workflow_dispatch` (defaults to the default branch). |
+| `run watch <run-id> [--timeout <s>]` | Poll until the run completes; fails on a non-success conclusion. |
+| `run cancel <run-id>` | Cancel a run. Needs approval. |
+| `run rerun <run-id> [--force]` | Re-run all jobs; `--force` re-runs only failed jobs. Needs approval. |
+| `checks [pr <n>\|commit <ref>\|<sha\|n>] [--watch]` | Show check-runs and commit statuses for a PR, commit/ref, or the current branch (falls back to HEAD). `--watch` polls until done. |
+| `pr --checks [number]` / `pr --watch [number]` | First-class check shortcuts for the current PR (or `--number`). `--watch` waits and fails on failed checks. |
+
+### Releases, labels, milestones
+
+| Verb | What it does |
+|---|---|
+| `release list` / `release view <tag\|id>` | List or inspect releases and their notes. |
+| `release create <tag> [--title text] [--notes text] [--prerelease] [--draft]` | Create a release; idempotent when the tag already has one (`skipped`). |
+| `release delete <tag\|id> --yes` | Delete a release after confirmation. |
+| `labels list` / `labels create <name> [--color hex] [--description text]` | List labels or create one idempotently (existing name is skipped). |
+| `labels edit <name> [--new-name text] [--color hex] [--description text]` | Update a label. |
+| `labels delete <name> --yes` | Delete a label after confirmation. |
+| `milestones list` / `milestones view <number>` | List milestones (`--method open\|closed` optional) or show one. |
+| `milestones create <title> [--description text] [--due-on yyyy-mm-dd]` | Create a milestone idempotently by title. |
+| `milestones edit <number> [--title text] [--description text] [--due-on date]` | Update a milestone. |
+| `milestones delete <number> --yes` | Delete a milestone after confirmation. |
+
+### Projects v2
+
+| Verb | What it does |
+|---|---|
+| `projects list [--owner <login>\|--org <name>]` | List Projects v2 boards for the repo owner or org (GraphQL). |
+| `projects view <number>` | Show a board and its first 100 items. |
+| `projects add <number> <issue-url\|issue-number\|node-id>` | Add an issue/PR to a board. Idempotency is GitHub's: adding the same item returns the existing item id. |
+| `projects remove <number> <item-id> --yes` | Remove an item from a board after confirmation. |
+
+### Secrets and variables
+
+| Verb | What it does |
+|---|---|
+| `secrets list [--org <name>]` | List secret **names** and timestamps only (never values). |
+| `secrets set <NAME> --value <value> [--org <name>]` | Set a secret. Uses `gh secret set` for sealed-box encryption; never echo the value. Needs explicit user approval. |
+| `secrets delete <NAME> --yes [--org <name>]` | Delete a secret after confirmation. |
+| `vars list [--org <name>]` / `vars view <NAME> [--org <name>]` | List or read Actions variables. |
+| `vars set <NAME> --value <value> [--org <name>]` | Upsert a variable (PATCH when it exists, POST otherwise). |
+| `vars delete <NAME> --yes [--org <name>]` | Delete a variable after confirmation. |
+
+### Search and raw API
+
+| Verb | What it does |
+|---|---|
+| `search repos <query>` / `search code <query>` / `search issues <query>` / `search prs <query>` | GitHub search; `--owner` or `--org` adds a qualifier. |
+| `api <endpoint> [--method GET\|POST\|PATCH\|PUT\|DELETE] [--body <json>]` | Raw REST call; GET uses the optional `--cache-ttl` cache, mutations honour `--dry-run`. |
+
+### Structured output and automation
+
+- Add `--json` for one stable stdout envelope: `ok`, `verb`, `data`, `suggestedNextCommand`, `fields` (documented data keys), optional `warnings`, `dryRun`, and on failure `error.message` / `error.hint`. Logs are suppressed so the output is parseable.
+- Add `--compact` for TOON-like text lines (`key: value`, `items[2]:`, `- ...`) instead of JSON.
+- `--cache-ttl <seconds>` enables a read-only GET cache (`gh-tool.cache.json`, endpoint + hashed token key, 100 entries max). Never used for mutations or dry runs.
+- Rate limits are read from response headers on every API call; the tool warns once per run when remaining quota drops below 10%.
+- Writes that can be repeatable are idempotent: release create by tag, label create by name, milestone create by title, variable set (PATCH existing), plus existing PR/issue detection.
 
 ### Common recipes
 

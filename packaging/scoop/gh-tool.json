@@ -1,0 +1,22 @@
+{
+    "version": "3.0.0",
+    "description": "Safe GitHub CLI wrapper for PowerShell with workflow runs, checks, releases, Projects v2, secrets/variables, search, raw API, dry-run, JSON/compact output, and versioned commits.",
+    "homepage": "https://github.com/drnx64/gh-tool",
+    "license": "MIT",
+    "url": "https://github.com/drnx64/gh-tool/archive/refs/tags/v3.0.0.zip",
+    "extract_dir": "gh-tool-3.0.0",
+    "bin": [["gh-tool.ps1", "gh-tool"]],
+    "depends": "git",
+    "checkver": {
+        "github": "https://github.com/drnx64/gh-tool"
+    },
+    "autoupdate": {
+        "url": "https://github.com/drnx64/gh-tool/archive/refs/tags/v$version.zip",
+        "extract_dir": "gh-tool-$version"
+    },
+    "notes": [
+        "Run `gh-tool ins` once to install the short `g` launcher and tab completion.",
+        "GitHub authentication comes from gh-accounts.json, GITHUB_TOKEN, or GH_TOKEN.",
+        "Repository: https://github.com/drnx64/gh-tool"
+    ]
+}

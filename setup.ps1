@@ -66,12 +66,13 @@ $RepoUrl = 'https://github.com/drnx64/gh-tool.git'
 $RepoZipUrl = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $OldSkillScriptPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
 $OldSkillRootPath = 'C:\Users\ADMIN\Projects\.opencode\gh-tool'
-$DataFileNames = @('gh-accounts.json', 'gh-accounts.backup.json', 'gh-tool.state.json', 'gh-tool.journal.json')
+$DataFileNames = @('gh-accounts.json', 'gh-accounts.backup.json', 'gh-tool.state.json', 'gh-tool.journal.json', 'gh-tool.cache.json')
 $ProfileBlockStart = '# >>> gh-tool launcher (managed by gh-tool.ps1 ins) >>>'
 $ProfileBlockEnd = '# <<< gh-tool launcher <<<'
 $tempRoot = ''
 $destination = ''
 $installedSkillPaths = @()
+$preservedDataDir = ''
 
 function Test-IsWindowsPlatform {
     return ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::Win32NT)
@@ -741,7 +742,13 @@ try {
             $existingChoice = Read-MenuChoice -Prompt 'Select [1-3]' -Min 1 -Max 3 -Default 2
         }
         if ($existingChoice -eq 1) {
-            Write-Step ("Removing existing folder at {0}..." -f $destination)
+            Write-Step ("Replacing the files at {0} (data files are kept)..." -f $destination)
+            $preservedDataDir = Join-Path ([System.IO.Path]::GetTempPath()) ('gh-tool-data-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+            $null = New-Item -ItemType Directory -Path $preservedDataDir -Force
+            foreach ($dataName in $DataFileNames) {
+                $dataPath = Join-Path $destination $dataName
+                if (Test-Path -LiteralPath $dataPath -PathType Leaf) { Copy-Item -LiteralPath $dataPath -Destination (Join-Path $preservedDataDir $dataName) -Force }
+            }
             Remove-Item -LiteralPath $destination -Recurse -Force
         }
         elseif ($existingChoice -eq 2) {
@@ -781,6 +788,14 @@ try {
         if (Test-Path -LiteralPath $installedGitDir) {
             Remove-Item -LiteralPath $installedGitDir -Recurse -Force -ErrorAction SilentlyContinue
         }
+    }
+    if ($preservedDataDir -and (Test-Path -LiteralPath $preservedDataDir -PathType Container)) {
+        foreach ($saved in @(Get-ChildItem -LiteralPath $preservedDataDir -File)) {
+            $restorePath = Join-Path $destination $saved.Name
+            if (-not (Test-Path -LiteralPath $restorePath)) { Copy-Item -LiteralPath $saved.FullName -Destination $restorePath -Force }
+        }
+        Remove-Item -LiteralPath $preservedDataDir -Recurse -Force -ErrorAction SilentlyContinue
+        $preservedDataDir = ''
     }
 
     $ghToolPath = Join-Path $destination 'gh-tool.ps1'

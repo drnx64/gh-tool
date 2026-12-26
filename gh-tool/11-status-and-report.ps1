@@ -193,6 +193,10 @@ function Write-ExecutionSummary {
         [Parameter(Mandatory)]$Options,
         [Parameter(Mandatory)][timespan]$Elapsed
     )
+    if ($script:GhStructuredOutput) {
+        Write-GhStructuredResult -Report $Report -Options $Options
+        return
+    }
     if ($Report.Quiet -and $Report.ExitCode -eq 0) {
         Write-GitHubRateLimitSummary -Compact
         return

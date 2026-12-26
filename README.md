@@ -6,7 +6,38 @@ Instead of remembering long `git` and `gh` commands, you type short words like `
 
 It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agents (OpenCode, Claude Code, Codex, etc.). When an agent reads it, it knows to use `gh-tool.ps1` for Git/GitHub work instead of guessing raw commands.
 
-> **Does it save tokens?** It can help. The agent reads one short skill file and then uses compact verbs like `g st` or `g vc "..."`, so it does less trial-and-error and writes fewer long commands. It is not magic — the biggest win is consistency and safety, not a guaranteed token discount.
+> **Does it save tokens?** It can help. The agent reads one short skill file and then uses compact verbs like `g st` or `g vc "..."`, so it does less trial-and-error and writes fewer long commands. It is not magic - the biggest win is consistency and safety, not a guaranteed token discount.
+
+![30-second gh-tool demo](docs/demo.gif)
+
+> 30-second tour: `st` -> `c` versioned commit -> `pr --checks` -> `run list` -> `release create` with `--json`/`--dry-run`. The GIF is a placeholder in this repository; replace `docs/demo.gif` with a fresh recording when the UI changes.
+
+---
+
+## Install without cloning
+
+| Channel | Command | Files |
+|---|---|---|
+| PowerShell Gallery | `Install-Module gh-tool -Scope CurrentUser` | `gh-tool.psd1`, `gh-tool.psm1` (runs the bundled `gh-tool.ps1` beside them) |
+| Scoop | `scoop bucket add drnx64 https://github.com/drnx64/scoop-bucket && scoop install gh-tool` | `packaging/scoop/gh-tool.json` |
+| Winget | `winget install drnx64.gh-tool` | `packaging/winget/drnx64.gh-tool.yaml` (update the release SHA256 before submitting) |
+| Fallback | `powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes` | `setup.ps1` downloads the ZIP or runs from a checkout, and re-running `-Update` is idempotent: it keeps `gh-accounts.json`, `gh-tool.state.json`, and `gh-tool.journal.json` |
+
+After installing, run `gh-tool ins` once to add the short `g` launcher and tab completion to your PowerShell profile.
+
+---
+
+## Why this over plain `gh`?
+
+| Need | Plain `gh` | `gh-tool` |
+|---|---|---|
+| Commit safely | Remember to stage, scan, write a versioned message, update the changelog | `c fix login redirect` stages, secret-scans, writes the mandatory `vc` changelog entry and point state, commits, and pushes |
+| Preview mutations | Re-run commands by hand or remember which flags are read-only | `--dry-run` on every verb prints the exact git command, REST call, or CLI call without changing anything |
+| Agent output | Parse prose or run many `--json` flags with different schemas | Global `--json` gives one stable envelope with `ok`, `verb`, `data`, `warnings`, `dryRun`, and `suggestedNextCommand`; `--compact` gives TOON-like lines |
+| Idempotent automation | 422 errors if a PR, release, label, or milestone already exists | Writes check existing releases, labels, milestones, variables, and PRs before posting and report `skipped` instead of duplicating |
+| Workflows and checks | Several `gh run`, `gh pr checks`, and `gh api` commands | `run list`, `run view`, `run logs`, `run dispatch`, `run cancel`, `run rerun`, `checks`, `pr --checks`, `pr --watch` |
+| Repo metadata | Separate `gh label`, `gh api`, and GraphQL snippets | `release`, `labels`, `milestones`, `projects` (Projects v2), `secrets`, `vars`, `search`, and raw `api` |
+| Safety and accounts | One active token; accidental secret commits are easy | Per-repository account pins, secret scan, large-file guard, undo journal, rate-limit warnings, and masked PATs |
 
 ---
 
@@ -14,15 +45,135 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 
 ```text
 setup.ps1                       installer: downloads, moves, updates SKILL.md, adds accounts; -Update and -Uninstall
-gh-tool.ps1                     the main script - always run this one
+gh-tool.ps1                     the main bundled script - always run this one
 gh-tool\                        helper modules loaded by gh-tool.ps1 (keep this folder next to it)
-tests\Invoke-GhToolTests.ps1    offline tests (safe, never touches GitHub)
+gh-tool\29-platform.ps1         workflows, checks, releases, labels, milestones, projects, secrets, vars, search, api
+gh-tool.psd1 / gh-tool.psm1     PowerShell Gallery module wrapper
+packaging\scoop\gh-tool.json    Scoop manifest
+packaging\winget\drnx64.gh-tool.yaml  Winget manifest
+tests\Invoke-GhToolTests.ps1    offline integration tests (safe, never touches GitHub)
+tests\GhTool.Platform.Tests.ps1 Pester tests mocking GitHub API calls per platform verb
 gh-tool-commands.md             full command list
 SKILL.md                        instructions for AI coding agents
 gh-accounts.template.json       safe example accounts file (no real token)
 build-single-file.ps1           optional: bundle everything into one file
+.github\workflows\ci.yml        CI: Windows (PS 5.1 + 7), macOS, Linux; Pester + offline tests + bundle check
+docs\demo.gif                   30-second demo placeholder
 README.md                       this file
 ```
+
+---
+
+## New in 3.0: platform verbs and agent output
+
+### Workflows, checks, releases, metadata
+
+```powershell
+# GitHub Actions
+.\gh-tool.ps1 run list
+.\gh-tool.ps1 run view 123456789
+.\gh-tool.ps1 run logs 123456789
+.\gh-tool.ps1 run dispatch ci.yml --ref main --inputs environment=staging
+.\gh-tool.ps1 run watch 123456789 --timeout 900
+.\gh-tool.ps1 run cancel 123456789
+.\gh-tool.ps1 run rerun 123456789 --force   # failed jobs only
+
+# Checks: PR number, commit ref, SHA, or current branch
+.\gh-tool.ps1 checks 42
+.\gh-tool.ps1 checks commit main
+.\gh-tool.ps1 pr --checks
+.\gh-tool.ps1 pr --watch --timeout 900
+
+# Releases, labels, milestones
+.\gh-tool.ps1 release list
+.\gh-tool.ps1 release create v3.0.0 --title "v3.0.0" --notes "Highlights"
+.\gh-tool.ps1 release delete v3.0.0 --yes
+.\gh-tool.ps1 labels create bug --color d73a4a --description "Something is broken"
+.\gh-tool.ps1 labels edit bug --new-name defect --color b60205
+.\gh-tool.ps1 milestones create "v3.0" --due-on 2027-01-31
+.\gh-tool.ps1 milestones edit 1 --title "v3.0.1"
+
+# Projects v2 (GraphQL), secrets, variables
+.\gh-tool.ps1 projects list --owner drnx64
+.\gh-tool.ps1 projects view 1
+.\gh-tool.ps1 projects add 1 https://github.com/owner/repo/issues/2
+.\gh-tool.ps1 projects remove 1 PVTI_item_id --yes
+.\gh-tool.ps1 secrets list
+.\gh-tool.ps1 secrets set NPM_TOKEN --value s3cret
+.\gh-tool.ps1 secrets delete NPM_TOKEN --yes
+.\gh-tool.ps1 secrets list --org my-org
+.\gh-tool.ps1 vars set NODE_ENV --value production
+.\gh-tool.ps1 vars view NODE_ENV
+.\gh-tool.ps1 vars delete NODE_ENV --yes
+
+# Search and raw API
+.\gh-tool.ps1 search repos gh-tool language:PowerShell
+.\gh-tool.ps1 search code "New-ToolException" repo:drnx64/gh-tool
+.\gh-tool.ps1 search issues "rate limit"
+.\gh-tool.ps1 search prs "dry run" --owner drnx64
+.\gh-tool.ps1 api rate_limit
+.\gh-tool.ps1 api repos/OWNER/REPO/issues --method POST --body "{\"title\":\"Hello\"}"
+```
+
+Secret listing returns only names, timestamps, and scope; values are never fetched or printed. Setting a secret uses the `gh` CLI only for the libsodium sealed-box encryption step (`gh secret set`), keeping the tool dependency-free beyond Git and GitHub CLI.
+
+### Global output and automation flags
+
+| Flag | Behavior |
+|---|---|
+| `--json` | Stable envelope on stdout: `{ "ok": bool, "verb": "run list", "data": {...}, "warnings": [...], "dryRun": [...], "suggestedNextCommand": "..." }`. On failure `data` is `null` and `error.message`/`error.hint` are set. `fields` documents the stable data keys for the verb. |
+| `--compact` | TOON-like line output for agents (`ok: true`, `verb: run list`, `data:`, `suggestedNextCommand: ...`). |
+| `--dry-run` | Every mutating verb prints the exact `POST/PATCH/DELETE https://api.github.com/...` body, `GET ...` preview, or `gh secret set ...` call and changes nothing. |
+| `--yes` | Answers destructive confirmations (`release delete`, `labels delete`, `milestones delete`, `projects remove`, `secrets delete`, `vars delete`) for scripts. |
+| `--cache-ttl <seconds>` | Optional read-only GET cache in `gh-tool.cache.json` (keyed by endpoint + hashed token, max 100 entries). Mutations and dry runs never read or write the cache. |
+| `--timeout <seconds>` | Watch timeout for `run watch`, `checks --watch`, and `pr --watch`. |
+| `--ref`, `--inputs`, `--method`, `--body`, `--org`, `--owner`, `--color`, `--description`, `--title`, `--notes`, `--value`, `--checks`, `--prerelease`, `--due-on`, `--new-name` | Verb-specific long options, usable after any shortcut verb. |
+
+Example agent call:
+
+```powershell
+.\gh-tool.ps1 run dispatch ci.yml --ref main --inputs environment=staging --dry-run --json
+```
+
+```json
+{
+  "ok": true,
+  "verb": "run dispatch",
+  "data": { "dispatched": false, "workflow": "ci.yml", "ref": "main", "inputs": { "environment": "staging" } },
+  "dryRun": ["POST https://api.github.com/repos/OWNER/REPO/actions/workflows/ci.yml/dispatches {\"ref\":\"main\",\"inputs\":{\"environment\":\"staging\"}}"],
+  "suggestedNextCommand": "gh-tool run list"
+}
+```
+
+Rate limits are read from the `x-ratelimit-*` response headers on every call; below 10% remaining the tool prints one warning per run. Watch loops poll `CHECK_POLL_INTERVAL_SECONDS` (10s) until completion, failure, or `--timeout`.
+
+### Tab completion and help examples
+
+`gh-tool ins` installs completion for `g`: verbs, every long flag, subcommands (`run`, `release`, `labels`, `milestones`, `projects`, `secrets`, `vars`, `search`), local branches/tags, account ids, and repository/PR names via `gh` when available. `gh-tool h run` (or `gh-tool help run`) shows usage plus copy-ready examples and required token scopes.
+
+### PAT scopes
+
+| Scope | Classic PAT | Fine-grained PAT |
+|---|---|---|
+| Commit, push, open PR, merge, issues | `repo` | Contents: read/write, Pull requests: read/write, Issues: read/write |
+| `run list/view/logs/watch`, `checks`, `pr --checks` | `repo` | Actions: read, Checks: read, Commit statuses: read, Contents: read |
+| `run dispatch/cancel/rerun` | `repo` + `workflow` (workflow files) | Actions: read/write, Contents: read |
+| `release list/view` | `repo` | Contents: read |
+| `release create/delete` | `repo` | Contents: read/write |
+| `labels`, `milestones` | `repo` | Issues: read/write |
+| `projects` | `repo` + `project` + org read/write for org boards | Projects: read/write, org Projects: read/write |
+| `secrets` / `vars` (repository) | `repo` | Secrets: read/write, Variables: read/write |
+| `secrets` / `vars` (`--org`) | `admin:org` | Organization Secrets/Variables: read/write |
+| `search` | `repo` for private results; public search works read-only | Metadata/Contents read for private code search |
+| `api` | Scopes required by the endpoint | Whatever the endpoint requires |
+
+Use `gh-tool av` to check every stored PAT and `gh-tool ac` to see which account is active.
+
+### Tests and CI
+
+- `tests\Invoke-GhToolTests.ps1`: offline end-to-end tests using throwaway Git repositories (31 cases).
+- `tests\GhTool.Platform.Tests.ps1`: Pester tests that mock `Invoke-GitHubApi` and `Invoke-GitHubMutation` per platform verb (workflows, checks, releases, labels, milestones, Projects v2, secrets, variables, search, raw API, JSON output, cache).
+- `.github\workflows\ci.yml` runs Pester on Windows PowerShell 5.1, PowerShell 7 on Windows/macOS/Linux, plus the offline suite, parse checks, and a bundle freshness check.
 
 ---
 

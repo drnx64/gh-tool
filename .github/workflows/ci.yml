@@ -22,6 +22,17 @@ jobs:
             shell: powershell
     steps:
       - uses: actions/checkout@v4
+      - name: Run Pester tests
+        shell: ${{ matrix.shell }}
+        run: |
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]'5.0.0' })) {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
+            Install-Module Pester -Force -SkipPublisherCheck -Scope CurrentUser -RequiredVersion 5.7.1
+          }
+          Import-Module Pester -MinimumVersion 5.0.0
+          $result = Invoke-Pester -Path ./tests/GhTool.Platform.Tests.ps1 -PassThru -Output Detailed
+          if ($result.FailedCount -gt 0) { exit 1 }
       - name: Run offline tests (PowerShell 7)
         if: matrix.shell == 'pwsh'
         shell: pwsh
@@ -46,7 +57,7 @@ jobs:
         shell: pwsh
         run: |
           $failed = $false
-          foreach ($file in @('gh-tool.ps1', 'setup.ps1', 'build-single-file.ps1', 'tests/Invoke-GhToolTests.ps1')) {
+          foreach ($file in @('gh-tool.ps1', 'gh-tool.psd1', 'gh-tool.psm1', 'setup.ps1', 'build-single-file.ps1', 'tests/Invoke-GhToolTests.ps1', 'tests/GhTool.Platform.Tests.ps1')) {
             $tokens = $null
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$tokens, [ref]$errors)

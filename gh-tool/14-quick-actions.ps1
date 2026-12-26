@@ -345,13 +345,39 @@ Register-ArgumentCompleter -CommandName g -ScriptBlock {
     param(`$wordToComplete, `$commandAst, `$cursorPosition)
     `$verbs = @($verbList)
     `$flags = @($flagList)
+    `$subcommands = @{
+        'run' = @('list', 'view', 'logs', 'watch', 'dispatch', 'cancel', 'rerun')
+        'checks' = @('pr', 'commit')
+        'release' = @('list', 'view', 'create', 'delete')
+        'labels' = @('list', 'create', 'edit', 'delete')
+        'milestones' = @('list', 'view', 'create', 'edit', 'delete')
+        'projects' = @('list', 'view', 'add', 'remove')
+        'secrets' = @('list', 'set', 'delete')
+        'vars' = @('list', 'view', 'set', 'delete')
+        'search' = @('repos', 'code', 'issues', 'prs')
+        'oops' = @('list')
+        'bump' = @('major', 'minor', 'patch')
+        'pick' = @('branches', 'stashes')
+        'worktree' = @('add', 'remove', 'prune', 'list')
+        'ins' = @('remove', 'show')
+    }
+    `$branchVerbs = @('br', 'ck', 'bd', 'rb', 'run', 'checks')
+    `$prVerbs = @('pv', 'wt', 'ub', 'bs', 'mg', 'co', 'cx', 'ro', 'lb', 'rr', 'checks')
+    `$repoVerbs = @('cn', 'fk', 'rd', 'vs')
     `$elements = @(`$commandAst.CommandElements | ForEach-Object { `$_.ToString() })
     `$completeVerb = (`$elements.Count -le 1) -or (`$elements.Count -eq 2 -and `$wordToComplete)
     `$candidates = @()
     if (`$completeVerb) { `$candidates = `$verbs }
     elseif (`$wordToComplete -like '--*') { `$candidates = `$flags }
-    elseif (@('br', 'ck', 'bd', 'rb') -contains `$elements[1]) {
-        `$candidates = @(& git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>`$null)
+    elseif (`$subcommands.ContainsKey(`$elements[1]) -and `$elements.Count -le 3) { `$candidates = @(`$subcommands[`$elements[1]]) }
+    elseif (`$branchVerbs -contains `$elements[1]) {
+        `$candidates = @(& git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>`$null) + @(& git tag --list 2>`$null)
+    }
+    elseif (`$prVerbs -contains `$elements[1] -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        `$candidates = @(& gh pr list --state all --limit 30 --json number --jq '.[].number' 2>`$null)
+    }
+    elseif (`$repoVerbs -contains `$elements[1] -and (Get-Command gh -ErrorAction SilentlyContinue)) {
+        `$candidates = @(& gh repo list --limit 50 --json nameWithOwner --jq '.[].nameWithOwner' 2>`$null)
     }
     elseif (@('au', 'at', 'ar', 'an') -contains `$elements[1] -and (Test-Path -LiteralPath $accountsLiteral)) {
         `$candidates = @((Get-Content -LiteralPath $accountsLiteral -Raw | ConvertFrom-Json).accounts | ForEach-Object { `$_.id })

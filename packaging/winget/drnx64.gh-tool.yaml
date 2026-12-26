@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.7.0.schema.json
+PackageIdentifier: drnx64.gh-tool
+PackageVersion: 3.0.0
+PackageLocale: en-US
+Publisher: drnx64
+PublisherUrl: https://github.com/drnx64
+PackageName: gh-tool
+PackageUrl: https://github.com/drnx64/gh-tool
+License: MIT
+LicenseUrl: https://github.com/drnx64/gh-tool/blob/main/LICENSE
+ShortDescription: Safe GitHub CLI wrapper for PowerShell with workflow, checks, release, projects, secrets, search, API, and versioned commit workflows.
+Description: gh-tool wraps the GitHub REST/GraphQL API and git in safe PowerShell verbs with dry-run previews, idempotent writes, JSON/compact output, caching, and versioned commits.
+Moniker: gh-tool
+Tags:
+  - github
+  - cli
+  - git
+  - actions
+  - workflow
+  - automation
+  - powershell
+ReleaseNotesUrl: https://github.com/drnx64/gh-tool/releases
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: gh-tool-3.0.0\gh-tool.ps1
+        PortableCommandAlias: gh-tool
+    InstallerUrl: https://github.com/drnx64/gh-tool/archive/refs/tags/v3.0.0.zip
+    InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+ManifestType: singleton
+ManifestVersion: 1.7.0

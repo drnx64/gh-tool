@@ -2,6 +2,16 @@
 
 ---
 
+## [ v0.2.2 ]
+
+**⬩ whats new**
+
+- workflow runs, checks, releases, labels, milestones, projects, secrets, variables, search, raw api
+- json compact cache ttl dry run output
+- install manifests and pester tests
+
+---
+
 ## [ v0.2.1d ]
 
 **⬩ bug fixes**

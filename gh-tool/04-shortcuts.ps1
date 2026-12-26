@@ -58,7 +58,7 @@ function Get-ShortcutNumberAndRest {
     return [pscustomobject]@{ Number = 0; Rest = $items }
 }
 
-$SHORTCUTS = @(
+$script:SHORTCUTS = @(
     New-ShortcutEntry 'sh' 'Ship and commit' 'sh [subject] [section: item; ...]' 'stage all, run the mandatory versioned commit (vc template, one commit with changelog), push, open a PR, arm auto-merge (branches off main for you)' {
         param($Words)
         $parameters = New-ActionParameters 'versioned' $Words
@@ -385,7 +385,7 @@ $SHORTCUTS = @(
 $SHORTCUT_HELP_WORDS = @('help', '--help', '-h')
 
 # Built once so a duplicate verb fails loudly at load time instead of silently shadowing another.
-$SHORTCUT_INDEX = @{}
+$script:SHORTCUT_INDEX = @{}
 foreach ($shortcutEntry in $SHORTCUTS) {
     if ($SHORTCUT_INDEX.ContainsKey($shortcutEntry.Verb)) {
         throw "gh-tool: duplicate shortcut verb '$($shortcutEntry.Verb)'."
@@ -483,6 +483,23 @@ function Show-QuickHelp {
         Write-Host ''
         Write-Host ('  {0}' -f $entry.Usage) -ForegroundColor Cyan
         Write-Host ('  {0}' -f $entry.Summary)
+        if (Get-Variable -Name GH_TOOL_VERB_EXAMPLES -Scope Script -ErrorAction SilentlyContinue) {
+            $examples = $GH_TOOL_VERB_EXAMPLES[$Verb]
+            if ($examples) {
+                Write-Host ''
+                Write-Host '  Examples' -ForegroundColor Yellow
+                foreach ($example in @($examples)) {
+                    Write-Host ('    gh-tool {0}' -f $example) -ForegroundColor Gray
+                }
+            }
+        }
+        if (Get-Variable -Name GH_TOOL_VERB_SCOPES -Scope Script -ErrorAction SilentlyContinue) {
+            $scopeEntry = @($GH_TOOL_VERB_SCOPES | Where-Object { ([string]$_.Verb) -match "(^|[\s/])$([regex]::Escape($Verb))($|[\s/])" }) | Select-Object -First 1
+            if ($scopeEntry) {
+                Write-Host ''
+                Write-Host ('  Token scopes: {0}' -f $scopeEntry.Scopes) -ForegroundColor DarkGray
+            }
+        }
         return
     }
 
@@ -500,7 +517,8 @@ function Show-QuickHelp {
     Write-Host '  MANDATORY commit template: c, cm and sh all run the versioned vc commit.' -ForegroundColor Yellow
     Write-Host '  The commit body must obey the vc template (conventional title, vX.Y.Z[letter], sections).' -ForegroundColor DarkGray
     Write-Host '  Words after a verb need no quotes: g sh fix login redirect' -ForegroundColor DarkGray
-    Write-Host '  Any verb takes --dry-run, --yes, --account <id>, --draft, --branch <name>, ...' -ForegroundColor DarkGray
+    Write-Host '  Any verb takes --dry-run, --yes, --json, --compact, --cache-ttl <s>, --account <id>, --draft, --branch <name>, ...' -ForegroundColor DarkGray
+    Write-Host '  More verbs: run, checks, release, labels, milestones, projects, secrets, vars, search, api.  h <verb> shows examples.' -ForegroundColor DarkGray
     Write-Host '  First time: .\gh-tool.ps1 ins   installs the short "g" command and tab completion.' -ForegroundColor DarkGray
 }
 

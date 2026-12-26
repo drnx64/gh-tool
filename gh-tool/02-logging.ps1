@@ -8,6 +8,9 @@ $script:RedactSecrets = [System.Collections.Generic.List[string]]::new()
 # The PAT handed to git for one run, and whether the session had one of its own before.
 $script:GhTokenTouched = $false
 $script:PreviousGhToken = $null
+$script:GhStructuredOutput = $null
+$script:GhStructuredWarnings = [System.Collections.Generic.List[string]]::new()
+$script:GhStructuredDryRun = [System.Collections.Generic.List[string]]::new()
 
 function Protect-SecretText {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
@@ -25,6 +28,11 @@ function Write-LogMessage {
         [Parameter(Mandatory)][AllowEmptyString()][string]$Text
     )
     if ($Level -eq 'DEBUG' -and -not $script:IsVerboseLoggingEnabled) { return }
+    if ($script:GhStructuredOutput) {
+        if ($Level -eq 'WARN') { $script:GhStructuredWarnings.Add((Protect-SecretText -Text $Text)) }
+        elseif ($Level -eq 'DRYRUN') { $script:GhStructuredDryRun.Add((Protect-SecretText -Text $Text)) }
+        return
+    }
 
     $tag = ('[{0}]' -f $Level).PadRight($LOG_TAG_WIDTH)
     Write-Host $tag -ForegroundColor $LOG_LEVEL_COLORS[$Level] -NoNewline
@@ -44,6 +52,7 @@ function Write-TreeLine {
         [Parameter(Mandatory)][bool]$IsLast,
         [string]$Color = 'Gray'
     )
+    if ($script:GhStructuredOutput) { return }
     $connector = if ($IsLast) { $GLYPH_LAST } else { $GLYPH_BRANCH }
     Write-Host ($TREE_INDENT + $connector + ' ') -ForegroundColor DarkGray -NoNewline
     Write-Host (Protect-SecretText -Text $Text) -ForegroundColor $Color
@@ -51,6 +60,7 @@ function Write-TreeLine {
 
 function Write-SectionTitle {
     param([Parameter(Mandatory)][string]$Title)
+    if ($script:GhStructuredOutput) { return }
     $rule = $GLYPH_RULE * 3
     Write-Host "$rule $Title $rule" -ForegroundColor Cyan
 }
@@ -71,6 +81,8 @@ function Write-ToolFailure {
     param([Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$ErrorRecord)
 
     $exception = $ErrorRecord.Exception
+    $script:GhLastError = $exception.Message
+    if ($exception.Data['Hint']) { $script:GhLastErrorHint = [string]$exception.Data['Hint'] }
     Write-LogError $exception.Message
 
     $rows = [System.Collections.Generic.List[string]]::new()

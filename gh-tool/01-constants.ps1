@@ -2,7 +2,7 @@
 # Constants
 # ----------------------------------------------------------------------------
 $TOOL_NAME = 'gh-tool'
-$TOOL_VERSION = '2.6.0'
+$TOOL_VERSION = '3.0.0'
 $TOOL_REPO_URL = 'https://github.com/drnx64/gh-tool'
 $TOOL_REPO_ZIP_URL = 'https://github.com/drnx64/gh-tool/archive/refs/heads/main.zip'
 $GITHUB_API_BASE_URL = 'https://api.github.com'
@@ -25,7 +25,7 @@ $ACCOUNTS_BACKUP_FILE_NAME = 'gh-accounts.backup.json'
 $ACCOUNTS_BACKUP_FORMAT = 'gh-tool-accounts-backup'
 $ACCOUNTS_BACKUP_ITERATIONS = 120000
 $STATE_FILE_NAME = 'gh-tool.state.json'
-$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $ACCOUNTS_BACKUP_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json')
+$TOOL_DATA_FILE_NAMES = @($ACCOUNTS_FILE_NAME, $ACCOUNTS_BACKUP_FILE_NAME, $STATE_FILE_NAME, 'gh-tool.journal.json', 'gh-tool.cache.json')
 $TOKEN_ENCRYPTED_PREFIX = 'dpapi:'
 $SKILL_FILE_NAME = 'SKILL.md'
 $SKILL_PLACEHOLDER_SCRIPT_PATH = 'C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1'
@@ -145,6 +145,24 @@ $GNU_OPTION_TABLE = @{
     '--apply'       = @{ Parameter = 'Apply';      ValueKind = 'None' }
     '--dry-run'     = @{ Parameter = 'DryRun';     ValueKind = 'None' }
     '--verbose-log' = @{ Parameter = 'VerboseLog'; ValueKind = 'None' }
+    '--json'        = @{ Parameter = 'Json';       ValueKind = 'None' }
+    '--compact'     = @{ Parameter = 'Compact';    ValueKind = 'None' }
+    '--cache-ttl'   = @{ Parameter = 'CacheTtl';   ValueKind = 'Single' }
+    '--ref'         = @{ Parameter = 'Ref';         ValueKind = 'Single' }
+    '--inputs'      = @{ Parameter = 'Inputs';      ValueKind = 'List' }
+    '--method'      = @{ Parameter = 'Method';      ValueKind = 'Single' }
+    '--body'        = @{ Parameter = 'Body';        ValueKind = 'Single' }
+    '--org'         = @{ Parameter = 'Org';         ValueKind = 'Single' }
+    '--owner'       = @{ Parameter = 'Owner';       ValueKind = 'Single' }
+    '--color'       = @{ Parameter = 'Color';       ValueKind = 'Single' }
+    '--description' = @{ Parameter = 'Description'; ValueKind = 'Single' }
+    '--title'       = @{ Parameter = 'Title';       ValueKind = 'Single' }
+    '--notes'       = @{ Parameter = 'Notes';       ValueKind = 'Single' }
+    '--value'       = @{ Parameter = 'Value';       ValueKind = 'Single' }
+    '--checks'      = @{ Parameter = 'Checks';      ValueKind = 'None' }
+    '--prerelease'  = @{ Parameter = 'Prerelease';  ValueKind = 'None' }
+    '--due-on'      = @{ Parameter = 'DueOn';       ValueKind = 'Single' }
+    '--new-name'    = @{ Parameter = 'NewName';     ValueKind = 'Single' }
 }
 
 $COMMIT_TYPE_SHORTCUTS = [ordered]@{

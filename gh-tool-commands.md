@@ -12,6 +12,8 @@ Open a new PowerShell window afterwards. Use `g h` any time to see the cheat she
 
 Legend: `<x>` required, `[x]` optional. `[number]` defaults to the pull request of the current branch.
 
+Global flags after any verb: `--dry-run`, `--yes`, `--json`, `--compact`, `--cache-ttl <seconds>`, `--account <id>`, `--branch <name>`, `--draft`, `--timeout <seconds>`. `h <verb>` shows examples and scopes.
+
 ---
 
 ## Everyday (start here)
@@ -274,3 +276,28 @@ Pre-commit commands are approved once per exact list (a cloned repo could ship a
 
 ### Automatic behavior
 Commit messages are suggested from the diff (type, scope, verb). `mg` refuses a PR with merge conflicts or requested changes. Without the `gh` CLI, auto-merge falls back to the GitHub API.
+
+---
+
+## Added in 3.0.0
+
+| Verb | What it does |
+|---|---|
+| `run list` | Recent workflow runs (`--branch`, `--ref`). |
+| `run view <id>` | One run plus its jobs. |
+| `run logs <id>` | Read the run logs (extracts the ZIP archive GitHub returns). |
+| `run dispatch <workflow> [--ref <ref>] [--inputs k=v ...]` | Trigger `workflow_dispatch`; default ref is the default branch. |
+| `run watch <id> [--timeout <s>]` | Poll until the run finishes; fails on non-success. |
+| `run cancel <id>` / `run rerun <id> [--force]` | Cancel a run / re-run all (`--force`: only failed) jobs. |
+| `checks [pr <n>\|commit <ref>\|<sha\|n>] [--watch]` | Check-runs + commit statuses for a PR, commit, or current branch. |
+| `pr --checks` / `pr --watch` | First-class check shortcuts for the current PR. |
+| `release <list\|view\|create\|delete> ...` | List/view/create/delete releases; create is idempotent by tag. |
+| `labels <list\|create\|edit\|delete> ...` | Label CRUD; create skips an existing label. |
+| `milestones <list\|view\|create\|edit\|delete> ...` | Milestone CRUD; create skips an existing title. |
+| `projects <list\|view\|add\|remove> ...` | Projects v2 boards and items via GraphQL. |
+| `secrets <list\|set\|delete> ... [--org <name>]` | List names only; set uses `gh secret set`; delete after `--yes`. |
+| `vars <list\|view\|set\|delete> ... [--org <name>]` | Actions variables; set is upsert. |
+| `search <repos\|code\|issues\|prs> <query>` | GitHub search with optional `--owner`/`--org`. |
+| `api <endpoint> [--method M] [--body JSON]` | Raw GitHub REST call. |
+
+New flags: `--json` (stable envelope `ok`/`verb`/`data`/`warnings`/`dryRun`/`suggestedNextCommand`/`fields`), `--compact` (TOON-like), `--cache-ttl <seconds>` (GET cache), `--ref`, `--inputs`, `--method`, `--body`, `--org`, `--owner`, `--color`, `--description`, `--title`, `--notes`, `--value`, `--checks`, `--prerelease`, `--due-on`, `--new-name`. Rate-limit headers warn below 10% remaining.
