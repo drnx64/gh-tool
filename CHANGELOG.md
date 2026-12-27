@@ -2,6 +2,18 @@
 
 ---
 
+## [ v0.2.3c ]
+
+**⬩ bug fixes**
+
+- issue creation and comments detect an existing identical write
+
+**⬩ test**
+
+- offline suite and pester stay green
+
+---
+
 ## [ v0.2.2 ]
 
 **⬩ whats new**

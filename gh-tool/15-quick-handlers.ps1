@@ -484,6 +484,14 @@ function Invoke-QuickComment {
 
     $number = Resolve-QuickTargetNumber -Context $Context -Number $parsed.Number
     $endpoint = "repos/$($repository.Owner)/$($repository.Name)/issues/$(Format-TargetNumber $number)/comments"
+    if (-not $Context.Options.DryRun) {
+        $existingComment = @(Invoke-GitHubApi -Method 'Get' -Endpoint "$endpoint?per_page=100" -Token $Context.Token.Value -Operation 'Checking for an existing comment' | Where-Object { $null -ne $_ -and [string]$_.body -eq $text }) | Select-Object -First 1
+        if ($existingComment) {
+            if ($existingComment.html_url) { Add-ReportLink -Report $Context.Report -Label 'Comment' -Url ([string]$existingComment.html_url) }
+            Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Skipped' -Detail "same comment already exists on #$(Format-TargetNumber $number)"
+            return
+        }
+    }
     $response = Invoke-GitHubMutation -Context $Context -Method 'Post' -Endpoint $endpoint -Body @{ body = $text } -Operation 'Posting the comment'
     if ($response) { Add-ReportLink -Report $Context.Report -Label 'Comment' -Url $response.html_url }
     Complete-Step -Context $Context -Name $stepName -Detail "on #$(Format-TargetNumber $number)"

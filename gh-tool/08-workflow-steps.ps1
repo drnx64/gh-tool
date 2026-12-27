@@ -389,6 +389,14 @@ function Invoke-IssueCreation {
     $repository = $Context.Repository
     $requestBody = @{ title = $Context.Options.IssueTitle; body = [string]$Context.Options.IssueBody }
     $endpoint = "repos/$($repository.Owner)/$($repository.Name)/issues"
+    if (-not $Context.Options.DryRun) {
+        $existing = @(Invoke-GitHubApi -Method 'Get' -Endpoint "$endpoint?state=open&per_page=100" -Token $Context.Token.Value -Operation 'Checking for an existing issue' | Where-Object { $null -ne $_ -and [string]$_.title -ieq [string]$Context.Options.IssueTitle }) | Select-Object -First 1
+        if ($existing) {
+            Add-ReportLink -Report $Context.Report -Label 'Issue' -Url ([string](Get-OptionalProperty -InputObject $existing -Name 'html_url'))
+            Write-StepResult -Report $Context.Report -Name $stepName -Outcome 'Skipped' -Detail "issue #$($existing.number) already has this title"
+            return
+        }
+    }
     $response = Invoke-GitHubMutation -Context $Context -Method 'Post' -Endpoint $endpoint -Body $requestBody -Operation 'Creating issue'
     if ($response) { Add-ReportLink -Report $Context.Report -Label 'Issue' -Url $response.html_url }
     Complete-Step -Context $Context -Name $stepName -Detail $Context.Options.IssueTitle
