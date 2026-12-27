@@ -1,6 +1,6 @@
 ---
 name: "gh-tool"
-description: "Use for ANY Git or GitHub operation, including commit, push, branch, switch, pull request, issue, tag, release, status, log, diff, sync, restore, undo, and choosing between the user's GitHub accounts. All of it goes through the user's gh-tool.ps1 at C:\\Users\\ADMIN\\Projects\\.opencode\\gh-tool\\gh-tool.ps1, whose cheat sheet (h) must be run before first use. Never run raw git commit or git push for anything the script covers."
+description: "Use for ANY Git or GitHub operation, including commit, push, branch, switch, pull request, issue, tag, release, status, log, diff, sync, restore, undo, and choosing between the user's GitHub accounts. If the g command is installed (check with Get-Command g -ErrorAction SilentlyContinue), prefer g; otherwise use the user's gh-tool.ps1 at C:\\Users\\ADMIN\\Projects\\.opencode\\gh-tool\\gh-tool.ps1. Run the cheat sheet (h) before first use. Never run raw git commit or git push for anything the script covers."
 ---
 
 # gh-tool: the user's Git and GitHub workflow
@@ -48,13 +48,25 @@ Use it for staging, committing, pushing, branching, pull requests, issues, tags,
 
 - The first time the script runs in an interactive PowerShell window, it asks once whether to install a short `g` command into the user's PowerShell profile. That is a question for the human. It is silent in non-interactive runs, so an agent will normally never see it.
 - Agents must not run `ins` (it edits the user's PowerShell profile) unless the user asks. `ins show` is read-only and safe. `ins remove` removes the launcher.
-- `g` is a profile function. It does not exist in `powershell -NoProfile`, so an agent always calls the script by its full path, never `g`.
+- `g` is a profile function. It does not exist in `powershell -NoProfile` or `pwsh -NoProfile`, so check first and fall back to the full script path when it is missing.
 - If the user says the offer appeared and they said no, they can install later with `.\gh-tool.ps1 ins`.
 
 ### 2. How to invoke it (every time)
 
+**Prefer `g` when it is installed.** If the `g` command exists in the current PowerShell session, use `g <verb> [args]` instead of typing the whole script path. It is shorter, easier, and keeps the commands readable.
+
+How to check whether `g` is installed in the current session:
+
+```powershell
+Get-Command g -ErrorAction SilentlyContinue
+```
+
+- If it prints a `Function` named `g`, the launcher is installed and active: use `g st`, `g c fix login redirect`, `g h run`, and so on.
+- If it prints nothing, `g` is not available in that shell (for example, `pwsh -NoProfile` / `powershell -NoProfile` skips the profile). Check once in a normal profile shell; otherwise run the script by its full path below.
+- `Test-Path Function:g` returning `True` is another quick check, but `Get-Command g -ErrorAction SilentlyContinue` is the portable way to confirm the command exists.
+
 - Run it from inside the target repository. It finds the repository from the current directory, so change into the project root first.
-- In PowerShell: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. From another shell: `powershell -NoProfile -File "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. If the execution policy refuses to load the file, add `-ExecutionPolicy Bypass`.
+- If `g` is available: `g <verb or parameters>` (preferred). If `g` is not available, use the full script path: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. From another shell: `powershell -NoProfile -File "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb or parameters>`. If the execution policy refuses to load the file, add `-ExecutionPolicy Bypass`.
 - Words after a verb need no quotes: `sh fix login redirect` becomes the commit subject `fix: login redirect` (the type is inferred and a redundant leading word is dropped). Quote text only when a shell would otherwise split or interpret it.
 - Verbs are unique, so there is never ambiguity between two commands. The first word decides: if it is a verb, shortcut mode applies, otherwise the long-option parser does.
 - Any verb accepts the global flags in section 4. Put them after the words.
