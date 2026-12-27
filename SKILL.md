@@ -544,6 +544,27 @@ Examples: `1.0.0`, `1.1.0`, `1.1.1`, `1.2.10d`, `1.2.10g`, `2.0.0`.
 
 For development builds, use a consistent development versioning convention when appropriate. Do not increment application versions arbitrarily for every commit. Follow the existing release strategy. `rel <tag>` publishes a release.
 
+#### Scoring the staged diff (agents: MUST follow before writing a commit message)
+
+Before scoring changes or writing a commit message, inspect all three:
+
+```powershell
+git status --short
+git diff --cached --stat
+git diff --cached
+```
+
+Rules:
+
+1. **Score only the staged diff.** Do not estimate from memory, and do not score unstaged, untracked, or already-committed work. If nothing is staged, stage the intended files first (or ask the user which changes to stage). Never invent files or changes.
+2. **Use only the script's own numbers.** Take categories, point ranges, bump thresholds, and the word-count rule (short 1-3 words = minimum, 4-7 = midpoint, 8+ = maximum) from `gh-tool.ps1`. Never invent point values, ranges, or version thresholds.
+3. **Group, don't count lines.** Split the staged diff into logical changes (features, fixes, docs, tests), assign each to its matching section, and let the grouping decide the item count.
+4. **Show the breakdown first.** In plain text, list each logical change, its assigned section, and the points it earns from the script's ranges, then the total against the existing state in `.gh-tool-version.json`.
+5. **Never force Major.** Do not bump X just because many features or high points were added. Only a real break or migration in an existing API, command, config, or workflow justifies `breaking` / Major.
+6. **Let the script roll the version.** Pass the section items to `vc` (or `c` / `cm` / `sh`) and let `gh-tool.ps1` compute the final `vX.Y.Z[a-g]` bump and write `CHANGELOG.md` plus `.gh-tool-version.json`.
+7. **Lowercase conditional sections only.** The final message includes only the relevant populated sections from `whats new`, `bug fixes`, `why`, `test` (plus `breaking` only when rule 5 truly applies), in the canonical order.
+8. **Ask when something conflicts.** If the existing accumulated points, a previously assigned value, or a pre-existing category/state makes the score questionable or contradictory, stop and ask the user before committing.
+
 ### 3.5 Git safety
 
 Before committing:
