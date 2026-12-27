@@ -57,6 +57,8 @@ Run this once after installing:
 gh-tool ins
 ```
 
+After the `g` launcher is installed, use `g` for every gh-tool command. It is shorter and easier than typing `gh-tool` or a full script path each time; all command examples in this README use `g`.
+
 ---
 
 ## Why this over plain `gh`?
@@ -102,49 +104,49 @@ README.md                       this file
 
 ```powershell
 # GitHub Actions
-.\gh-tool.ps1 run list
-.\gh-tool.ps1 run view 123456789
-.\gh-tool.ps1 run logs 123456789
-.\gh-tool.ps1 run dispatch ci.yml --ref main --inputs environment=staging
-.\gh-tool.ps1 run watch 123456789 --timeout 900
-.\gh-tool.ps1 run cancel 123456789
-.\gh-tool.ps1 run rerun 123456789 --force   # failed jobs only
+g run list
+g run view 123456789
+g run logs 123456789
+g run dispatch ci.yml --ref main --inputs environment=staging
+g run watch 123456789 --timeout 900
+g run cancel 123456789
+g run rerun 123456789 --force   # failed jobs only
 
 # Checks: PR number, commit ref, SHA, or current branch
-.\gh-tool.ps1 checks 42
-.\gh-tool.ps1 checks commit main
-.\gh-tool.ps1 pr --checks
-.\gh-tool.ps1 pr --watch --timeout 900
+g checks 42
+g checks commit main
+g pr --checks
+g pr --watch --timeout 900
 
 # Releases, labels, milestones
-.\gh-tool.ps1 release list
-.\gh-tool.ps1 release create v3.0.0 --title "v3.0.0" --notes "Highlights"
-.\gh-tool.ps1 release delete v3.0.0 --yes
-.\gh-tool.ps1 labels create bug --color d73a4a --description "Something is broken"
-.\gh-tool.ps1 labels edit bug --new-name defect --color b60205
-.\gh-tool.ps1 milestones create "v3.0" --due-on 2027-01-31
-.\gh-tool.ps1 milestones edit 1 --title "v3.0.1"
+g release list
+g release create v3.0.0 --title "v3.0.0" --notes "Highlights"
+g release delete v3.0.0 --yes
+g labels create bug --color d73a4a --description "Something is broken"
+g labels edit bug --new-name defect --color b60205
+g milestones create "v3.0" --due-on 2027-01-31
+g milestones edit 1 --title "v3.0.1"
 
 # Projects v2 (GraphQL), secrets, variables
-.\gh-tool.ps1 projects list --owner drnx64
-.\gh-tool.ps1 projects view 1
-.\gh-tool.ps1 projects add 1 https://github.com/owner/repo/issues/2
-.\gh-tool.ps1 projects remove 1 PVTI_item_id --yes
-.\gh-tool.ps1 secrets list
-.\gh-tool.ps1 secrets set NPM_TOKEN --value s3cret
-.\gh-tool.ps1 secrets delete NPM_TOKEN --yes
-.\gh-tool.ps1 secrets list --org my-org
-.\gh-tool.ps1 vars set NODE_ENV --value production
-.\gh-tool.ps1 vars view NODE_ENV
-.\gh-tool.ps1 vars delete NODE_ENV --yes
+g projects list --owner drnx64
+g projects view 1
+g projects add 1 https://github.com/owner/repo/issues/2
+g projects remove 1 PVTI_item_id --yes
+g secrets list
+g secrets set NPM_TOKEN --value s3cret
+g secrets delete NPM_TOKEN --yes
+g secrets list --org my-org
+g vars set NODE_ENV --value production
+g vars view NODE_ENV
+g vars delete NODE_ENV --yes
 
 # Search and raw API
-.\gh-tool.ps1 search repos gh-tool language:PowerShell
-.\gh-tool.ps1 search code "New-ToolException" repo:drnx64/gh-tool
-.\gh-tool.ps1 search issues "rate limit"
-.\gh-tool.ps1 search prs "dry run" --owner drnx64
-.\gh-tool.ps1 api rate_limit
-.\gh-tool.ps1 api repos/OWNER/REPO/issues --method POST --body "{\"title\":\"Hello\"}"
+g search repos gh-tool language:PowerShell
+g search code "New-ToolException" repo:drnx64/gh-tool
+g search issues "rate limit"
+g search prs "dry run" --owner drnx64
+g api rate_limit
+g api repos/OWNER/REPO/issues --method POST --body "{\"title\":\"Hello\"}"
 ```
 
 Secret listing returns only names, timestamps, and scope; values are never fetched or printed. Setting a secret uses the `gh` CLI only for the libsodium sealed-box encryption step (`gh secret set`), keeping the tool dependency-free beyond Git and GitHub CLI.
@@ -164,7 +166,7 @@ Secret listing returns only names, timestamps, and scope; values are never fetch
 Example agent call:
 
 ```powershell
-.\gh-tool.ps1 run dispatch ci.yml --ref main --inputs environment=staging --dry-run --json
+g run dispatch ci.yml --ref main --inputs environment=staging --dry-run --json
 ```
 
 ```json
@@ -296,13 +298,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Update -Yes
 You can also update from the tool itself (`--dry-run` previews the update):
 
 ```powershell
-.\gh-tool.ps1 up --apply
+g up --apply
 ```
 
 Run it without `--apply` to only check for a newer version:
 
 ```powershell
-.\gh-tool.ps1 up
+g up
 ```
 
 On the first use each calendar day, gh-tool also checks the `updateUrl` setting for a newer version (the last check is remembered in `gh-tool.state.json`). If one is available it says so and asks `Update now? [Y/n]` - press Enter or `y` to update, `n` to skip. This automatic check runs at most once per day; running `up` yourself always checks.
@@ -362,20 +364,14 @@ cd "$HOME\Tools\gh-tool"
 ### Step 3 — Run the help command once
 
 ```powershell
-.\gh-tool.ps1 h
-```
-
-If Windows blocks scripts, run it with a temporary bypass:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\gh-tool.ps1 h
+g h
 ```
 
 You should see the cheat sheet of verbs. To see details for one verb:
 
 ```powershell
-.\gh-tool.ps1 h vc
-.\gh-tool.ps1 h st
+g h vc
+g h st
 ```
 
 ### Step 4 — Create your accounts file (with a fake example first)
@@ -422,7 +418,7 @@ If `gitName` or `gitEmail` is empty, gh-tool fills it from the account's `login`
 You can also add an account from the command line:
 
 ```powershell
-.\gh-tool.ps1 aa demo-account
+g aa demo-account
 ```
 
 That creates an account whose `id` and `login` are both `demo-account`. You can edit `login` in the JSON if you want a different GitHub username.
@@ -439,7 +435,7 @@ On your computer, create a GitHub token:
 4. Run the hidden prompt and paste it when asked:
 
 ```powershell
-.\gh-tool.ps1 at demo-account
+g at demo-account
 ```
 
 When prompted for the token, paste something like `YOUR_PAT_HERE` — in real life, paste your actual token. The input is hidden. On Windows the tool encrypts the stored token with Windows DPAPI, so only your Windows user on that machine can read it.
@@ -455,21 +451,21 @@ Or use a local `.env` file (already ignored by `.gitignore`). Never commit `.env
 Check your accounts:
 
 ```powershell
-.\gh-tool.ps1 ac          # list accounts (never prints the PAT)
-.\gh-tool.ps1 au demo-account   # make demo-account the default
-.\gh-tool.ps1 av          # check tokens: owner, scopes, expiry
+g ac          # list accounts (never prints the PAT)
+g au demo-account   # make demo-account the default
+g av          # check tokens: owner, scopes, expiry
 ```
 
 If you have multiple accounts, choose one for a single command:
 
 ```powershell
-.\gh-tool.ps1 st --account demo-account
+g st --account demo-account
 ```
 
 Or pin an account to one repository:
 
 ```powershell
-.\gh-tool.ps1 ap demo-account
+g ap demo-account
 ```
 
 ### Step 6 — Test it inside a Git repository
@@ -491,7 +487,7 @@ Run the health check if something looks wrong:
 ### Step 7 — Optional: install the short `g` command
 
 ```powershell
-.\gh-tool.ps1 ins
+g ins
 ```
 
 Open a new PowerShell window afterwards. Then you can type:
@@ -506,7 +502,7 @@ g vc "fix table widths"
 Remove the shortcut any time with:
 
 ```powershell
-.\gh-tool.ps1 ins remove
+g ins remove
 ```
 
 ### Step 8 — Use it with an AI coding agent
@@ -569,19 +565,19 @@ Rules:
 
 ## Sample commands
 
-Run from inside your project folder. If you installed the `g` launcher, replace `.\gh-tool.ps1` with `g`.
+Run from inside your project folder. After installing the `g` launcher, `g` is the easiest way to use gh-tool; every command below uses it.
 
 ### Everyday basics
 
 ```powershell
-.\gh-tool.ps1 h                 # show all commands
-.\gh-tool.ps1 h vc              # help for one command
-.\gh-tool.ps1 st                # what branch am I on? any changed files?
-.\gh-tool.ps1 lo 10             # last 10 commits
-.\gh-tool.ps1 df                # show my uncommitted changes
-.\gh-tool.ps1 df --staged       # show staged changes only
-.\gh-tool.ps1 df --stat         # changed files summary
-.\gh-tool.ps1 dr                # health check
+g h                 # show all commands
+g h vc              # help for one command
+g st                # what branch am I on? any changed files?
+g lo 10             # last 10 commits
+g df                # show my uncommitted changes
+g df --staged       # show staged changes only
+g df --stat         # changed files summary
+g dr                # health check
 ```
 
 Commands that talk to the GitHub API show the remaining request quota at the end, for example `Rate       [4982/5000]`. It comes from the API response headers, so it does not spend an extra request to display.
@@ -591,15 +587,15 @@ Commands that talk to the GitHub API show the remaining request quota at the end
 Every commit uses the mandatory versioned `vc` template: a conventional title, a `vX.Y.Z[letter]` body line, and optional lowercase sections. `c`, `cm`, and `sh` all run `vc` automatically; any other commit message must obey the same template or the tool rejects it.
 
 ```powershell
-.\gh-tool.ps1 c fix login redirect       # stage all, versioned commit (vc), push current branch
-.\gh-tool.ps1 cm add search box          # stage all, versioned commit locally (no push)
-.\gh-tool.ps1 c fix typo --dry-run       # preview what would happen
-.\gh-tool.ps1 sh add search box          # branch, versioned commit, push, open PR, auto-merge
-.\gh-tool.ps1 pr Add dark mode           # push branch and open a pull request
-.\gh-tool.ps1 am fix message             # fold changes into last commit and force-push safely
-.\gh-tool.ps1 un                         # undo last commit, keep changes staged
-.\gh-tool.ps1 oo --yes                   # undo the last tool action
-.\gh-tool.ps1 oo list                    # show undo history
+g c fix login redirect       # stage all, versioned commit (vc), push current branch
+g cm add search box          # stage all, versioned commit locally (no push)
+g c fix typo --dry-run       # preview what would happen
+g sh add search box          # branch, versioned commit, push, open PR, auto-merge
+g pr Add dark mode           # push branch and open a pull request
+g am fix message             # fold changes into last commit and force-push safely
+g un                         # undo last commit, keep changes staged
+g oo --yes                   # undo the last tool action
+g oo list                    # show undo history
 ```
 
 ### Versioned commits (`vc`) with automatic changelog
@@ -629,31 +625,31 @@ Unless the user requests another changelog template, `CHANGELOG.md` uses this fo
 Simple patch fix:
 
 ```powershell
-.\gh-tool.ps1 vc "fix table widths"
+g vc "fix table widths"
 ```
 
 Feature with details:
 
 ```powershell
-.\gh-tool.ps1 vc "feat(settings): add json import export" "whats new: import/export settings and pricing; why: users moving browsers had to re-enter everything; test: export then import the json file"
+g vc "feat(settings): add json import export" "whats new: import/export settings and pricing; why: users moving browsers had to re-enter everything; test: export then import the json file"
 ```
 
 Preview without changing anything:
 
 ```powershell
-.\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run
+g vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run
 ```
 
 Keep the commit local:
 
 ```powershell
-.\gh-tool.ps1 vc "fix table widths" "bug fixes: clipped 3-digit numbers" --no-push
+g vc "fix table widths" "bug fixes: clipped 3-digit numbers" --no-push
 ```
 
 Hotfix letter version (`v1.2.10` -> `v1.2.10d` -> `v1.2.10e` for 0.50 points each):
 
 ```powershell
-.\gh-tool.ps1 vc "hotfix: fix clipped total column" "hotfix: total was cut off on narrow screens" --no-push
+g vc "hotfix: fix clipped total column" "hotfix: total was cut off on narrow screens" --no-push
 ```
 
 Version rules used by `vc` (point-based, so small changes do not skip `Z`):
@@ -679,86 +675,86 @@ Version rules used by `vc` (point-based, so small changes do not skip `Z`):
 ### Branches and history
 
 ```powershell
-.\gh-tool.ps1 br add-login-page          # switch to branch or create it
-.\gh-tool.ps1 br -                       # go back to previous branch
-.\gh-tool.ps1 bl                         # list local branches
-.\gh-tool.ps1 ck main                    # check out an existing branch/tag/commit
-.\gh-tool.ps1 bd old-feature             # delete a branch locally and remotely
-.\gh-tool.ps1 cl                         # clean up merged local branches
-.\gh-tool.ps1 gw feature-a               # worktree for feature-a beside this repo
-.\gh-tool.ps1 gw add feature-b --from main  # same, starting from main
-.\gh-tool.ps1 gw                         # list worktrees
-.\gh-tool.ps1 gw remove feature-a        # remove a worktree (dirty needs --force)
-.\gh-tool.ps1 gw prune                   # clear stale worktree records
-.\gh-tool.ps1 sy                         # fetch and fast-forward current branch
-.\gh-tool.ps1 pl                         # pull with rebase and autostash
-.\gh-tool.ps1 rb main                    # rebase onto main
-.\gh-tool.ps1 rv abc123                  # revert a commit and push the revert
-.\gh-tool.ps1 ss work in progress        # stash everything
-.\gh-tool.ps1 sl                         # list stashes
-.\gh-tool.ps1 sp                         # pop latest stash
-.\gh-tool.ps1 us file.txt                # unstage a file, keep edits
-.\gh-tool.ps1 rs file.txt                # discard changes to a file (asks first)
+g br add-login-page          # switch to branch or create it
+g br -                       # go back to previous branch
+g bl                         # list local branches
+g ck main                    # check out an existing branch/tag/commit
+g bd old-feature             # delete a branch locally and remotely
+g cl                         # clean up merged local branches
+g gw feature-a               # worktree for feature-a beside this repo
+g gw add feature-b --from main  # same, starting from main
+g gw                         # list worktrees
+g gw remove feature-a        # remove a worktree (dirty needs --force)
+g gw prune                   # clear stale worktree records
+g sy                         # fetch and fast-forward current branch
+g pl                         # pull with rebase and autostash
+g rb main                    # rebase onto main
+g rv abc123                  # revert a commit and push the revert
+g ss work in progress        # stash everything
+g sl                         # list stashes
+g sp                         # pop latest stash
+g us file.txt                # unstage a file, keep edits
+g rs file.txt                # discard changes to a file (asks first)
 ```
 
 ### Pull requests, issues, and releases
 
 ```powershell
-.\gh-tool.ps1 pv                         # status of current PR
-.\gh-tool.ps1 pv 12                      # status of PR #12
-.\gh-tool.ps1 wt 12                      # wait for PR checks
-.\gh-tool.ps1 mg 12                      # merge PR #12 and clean up branch
-.\gh-tool.ps1 co 12 looks good           # comment on PR/issue #12
-.\gh-tool.ps1 cx 12                      # close PR/issue #12
-.\gh-tool.ps1 ro 12                      # reopen PR/issue #12
-.\gh-tool.ps1 lb 12 bug,urgent           # add labels
-.\gh-tool.ps1 rr 12 demo-reviewer        # request reviewers
-.\gh-tool.ps1 is App crashes on save --issue-body "Steps to reproduce..."   # create issue
-.\gh-tool.ps1 il                         # list open issues
-.\gh-tool.ps1 wf                         # recent CI runs
-.\gh-tool.ps1 rn                         # re-run failed CI jobs
-.\gh-tool.ps1 tg v1.2.0                  # create and push a tag
-.\gh-tool.ps1 rel v1.2.0                 # tag + publish a GitHub release
-.\gh-tool.ps1 bp minor                   # bump version, changelog, tag, release
+g pv                         # status of current PR
+g pv 12                      # status of PR #12
+g wt 12                      # wait for PR checks
+g mg 12                      # merge PR #12 and clean up branch
+g co 12 looks good           # comment on PR/issue #12
+g cx 12                      # close PR/issue #12
+g ro 12                      # reopen PR/issue #12
+g lb 12 bug,urgent           # add labels
+g rr 12 demo-reviewer        # request reviewers
+g is App crashes on save --issue-body "Steps to reproduce..."   # create issue
+g il                         # list open issues
+g wf                         # recent CI runs
+g rn                         # re-run failed CI jobs
+g tg v1.2.0                  # create and push a tag
+g rel v1.2.0                 # tag + publish a GitHub release
+g bp minor                   # bump version, changelog, tag, release
 ```
 
 ### Repositories and accounts
 
 ```powershell
-.\gh-tool.ps1 rp 30                      # list your repositories
-.\gh-tool.ps1 in                        # new project wizard (name, visibility, ignore templates)
-.\gh-tool.ps1 in my-project --public     # create GitHub repo + first commit + push
-.\gh-tool.ps1 cn owner/repo              # clone a repository
-.\gh-tool.ps1 fk owner/repo              # fork a repository
-.\gh-tool.ps1 vs private                 # change current repo visibility
-.\gh-tool.ps1 ac                         # list accounts
-.\gh-tool.ps1 aa demo-account            # add an account
-.\gh-tool.ps1 at demo-account            # paste and store its PAT (hidden)
-.\gh-tool.ps1 au demo-account            # set default account
-.\gh-tool.ps1 av                         # verify tokens
-.\gh-tool.ps1 ap demo-account            # pin account to this repo
-.\gh-tool.ps1 an old-id=new-id           # rename an account
-.\gh-tool.ps1 ar old-id                  # remove an account and its PAT
-.\gh-tool.ps1 ab                         # password-encrypted backup of accounts
-.\gh-tool.ps1 ab restore backup.json     # restore accounts from a backup
-.\gh-tool.ps1 hk install                 # pre-commit hook that runs the secret scan
+g rp 30                      # list your repositories
+g in                        # new project wizard (name, visibility, ignore templates)
+g in my-project --public     # create GitHub repo + first commit + push
+g cn owner/repo              # clone a repository
+g fk owner/repo              # fork a repository
+g vs private                 # change current repo visibility
+g ac                         # list accounts
+g aa demo-account            # add an account
+g at demo-account            # paste and store its PAT (hidden)
+g au demo-account            # set default account
+g av                         # verify tokens
+g ap demo-account            # pin account to this repo
+g an old-id=new-id           # rename an account
+g ar old-id                  # remove an account and its PAT
+g ab                         # password-encrypted backup of accounts
+g ab restore backup.json     # restore accounts from a backup
+g hk install                 # pre-commit hook that runs the secret scan
 ```
 
 ### Settings and extra helpers
 
 ```powershell
-.\gh-tool.ps1 cfg                        # show tool settings
-.\gh-tool.ps1 cfg mergeMethod squash     # default merge style
-.\gh-tool.ps1 mr st                      # run status in every repo under this folder
-.\gh-tool.ps1 pk                         # pick a branch/stash from a list
-.\gh-tool.ps1 sk                         # show stacked branches
-.\gh-tool.ps1 sk layer-two               # add a stacked branch on top
-.\gh-tool.ps1 ins show                   # show the g launcher code without installing
-.\gh-tool.ps1 up                         # check for a newer version
-.\gh-tool.ps1 up --apply                 # download and install the newer version (data files kept)
-.\gh-tool.ps1 skill list                 # show agent skill locations and install state
-.\gh-tool.ps1 skill install opencode     # install SKILL.md for an agent (or claude, codex, all)
-.\gh-tool.ps1 skill path                 # print the source SKILL.md path
+g cfg                        # show tool settings
+g cfg mergeMethod squash     # default merge style
+g mr st                      # run status in every repo under this folder
+g pk                         # pick a branch/stash from a list
+g sk                         # show stacked branches
+g sk layer-two               # add a stacked branch on top
+g ins show                   # show the g launcher code without installing
+g up                         # check for a newer version
+g up --apply                 # download and install the newer version (data files kept)
+g skill list                 # show agent skill locations and install state
+g skill install opencode     # install SKILL.md for an agent (or claude, codex, all)
+g skill path                 # print the source SKILL.md path
 ```
 
 Local-only commands (no token needed): `h`, `ver`, `st`, `lo`, `df`, `cm`, `un`, `oo`, `ss`, `sp`, `sl`, `us`, `rs`, `br`, `ck`, `bl`, `gw`, `sc`, `hk`, `vc --no-push`, `dr`, and similar read/local verbs.
@@ -788,7 +784,7 @@ The agent cannot answer interactive prompts like `at` (hidden PAT input). A huma
 If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives. List installed agent skills:
 
 ```powershell
-.\gh-tool.ps1 skill list
+g skill list
 ```
 
 `skill install <target>` copies the patched file, and `up --apply` or `setup.ps1 -Update` re-patches it automatically after an update.
