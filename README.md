@@ -16,14 +16,46 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 
 ## Install without cloning
 
-| Channel | Command | Files |
-|---|---|---|
-| PowerShell Gallery | `Install-Module gh-tool -Scope CurrentUser` | `gh-tool.psd1`, `gh-tool.psm1` (runs the bundled `gh-tool.ps1` beside them) |
-| Scoop | `scoop bucket add drnx64 https://github.com/drnx64/scoop-bucket && scoop install gh-tool` | `packaging/scoop/gh-tool.json` |
-| Winget | `winget install drnx64.gh-tool` | `packaging/winget/drnx64.gh-tool.yaml` (update the release SHA256 before submitting) |
-| Fallback | `powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes` | `setup.ps1` downloads the ZIP or runs from a checkout, and re-running `-Update` is idempotent: it keeps `gh-accounts.json`, `gh-tool.state.json`, and `gh-tool.journal.json` |
+### PowerShell Gallery
 
-After installing, run `gh-tool ins` once to add the short `g` launcher and tab completion to your PowerShell profile.
+```powershell
+Install-Module gh-tool -Scope CurrentUser
+```
+
+`gh-tool.psd1` and `gh-tool.psm1` wrap the bundled `gh-tool.ps1` beside them.
+
+### Scoop
+
+Manifest: `packaging/scoop/gh-tool.json`.
+
+```powershell
+scoop bucket add drnx64 https://github.com/drnx64/scoop-bucket
+scoop install gh-tool
+```
+
+### Winget
+
+Manifest: `packaging/winget/drnx64.gh-tool.yaml` (update the release SHA256 before submitting).
+
+```powershell
+winget install drnx64.gh-tool
+```
+
+### Setup script fallback
+
+`setup.ps1` downloads the ZIP or runs from a checkout, and re-running `-Update` is idempotent: it keeps `gh-accounts.json`, `gh-tool.state.json`, and `gh-tool.journal.json`.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Yes
+```
+
+### Install the `g` launcher and tab completion
+
+Run this once after installing:
+
+```powershell
+gh-tool ins
+```
 
 ---
 
@@ -149,7 +181,17 @@ Rate limits are read from the `x-ratelimit-*` response headers on every call; be
 
 ### Tab completion and help examples
 
-`gh-tool ins` installs completion for `g`: verbs, every long flag, subcommands (`run`, `release`, `labels`, `milestones`, `projects`, `secrets`, `vars`, `search`), local branches/tags, account ids, and repository/PR names via `gh` when available. `gh-tool h run` (or `gh-tool help run`) shows usage plus copy-ready examples and required token scopes.
+Install completion for `g` (verbs, every long flag, subcommands, branches/tags, account ids, and repository/PR names via `gh`):
+
+```powershell
+gh-tool ins
+```
+
+Show usage, copy-ready examples, and token scopes for one verb:
+
+```powershell
+gh-tool h run
+```
 
 ### PAT scopes
 
@@ -167,7 +209,17 @@ Rate limits are read from the `x-ratelimit-*` response headers on every call; be
 | `search` | `repo` for private results; public search works read-only | Metadata/Contents read for private code search |
 | `api` | Scopes required by the endpoint | Whatever the endpoint requires |
 
-Use `gh-tool av` to check every stored PAT and `gh-tool ac` to see which account is active.
+Check every stored PAT:
+
+```powershell
+gh-tool av
+```
+
+See which account is active:
+
+```powershell
+gh-tool ac
+```
 
 ### Tests and CI
 
@@ -241,7 +293,17 @@ Update an existing install in place. The tool files are replaced with the latest
 powershell -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Update -Yes
 ```
 
-You can also update from the tool itself: `.\gh-tool.ps1 up --apply` (add `--dry-run` to preview). Run `up` without `--apply` to only check for a newer version.
+You can also update from the tool itself (`--dry-run` previews the update):
+
+```powershell
+.\gh-tool.ps1 up --apply
+```
+
+Run it without `--apply` to only check for a newer version:
+
+```powershell
+.\gh-tool.ps1 up
+```
 
 On the first use each calendar day, gh-tool also checks the `updateUrl` setting for a newer version (the last check is remembered in `gh-tool.state.json`). If one is available it says so and asks `Update now? [Y/n]` - press Enter or `y` to update, `n` to skip. This automatic check runs at most once per day; running `up` yourself always checks.
 
@@ -723,7 +785,13 @@ Use the gh-tool skill at C:\Users\you\Tools\gh-tool\SKILL.md for all Git and Git
 
 The agent cannot answer interactive prompts like `at` (hidden PAT input). A human should run `at` once. The agent can run non-interactive verbs with `--yes` only where appropriate.
 
-If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives. `.\gh-tool.ps1 skill list` shows where each agent skill is installed, `skill install <target>` copies the patched file, and `up --apply` or `setup.ps1 -Update` re-patches it automatically after an update.
+If you move the tool to another folder, update the script path inside `SKILL.md` so the agent knows where `gh-tool.ps1` lives. List installed agent skills:
+
+```powershell
+.\gh-tool.ps1 skill list
+```
+
+`skill install <target>` copies the patched file, and `up --apply` or `setup.ps1 -Update` re-patches it automatically after an update.
 
 ---
 
@@ -731,7 +799,11 @@ If you move the tool to another folder, update the script path inside `SKILL.md`
 
 Yes. The tool is modular and designed to grow.
 
-- **Add a new shortcut/verb:** create a new numbered module in `gh-tool\`, for example `25-my-feature.ps1`, register a quick action with `Register-QuickAction`, and add a shortcut with `Register-ShortcutEntry`. Then rebuild the bundled script with `.\build-single-file.ps1 -OutputPath .\gh-tool.ps1`.
+- **Add a new shortcut/verb:** create a new numbered module in `gh-tool\`, for example `25-my-feature.ps1`, register a quick action with `Register-QuickAction`, and add a shortcut with `Register-ShortcutEntry`. Then rebuild the bundled script:
+
+```powershell
+.\build-single-file.ps1 -OutputPath .\gh-tool.ps1
+```
 - **Add project-specific behavior:** create `.gh-tool.json` at a repository root to set `mergeMethod`, `protectedBranches`, `maxFileMegabytes`, or `preCommit` commands such as `npm test`.
 - **Add new `vc` sections or bump rules:** edit `gh-tool\23-versioned-commit.ps1`.
 - **Add agent instructions:** extend `SKILL.md` with your own rules, or make a new skill that calls this tool.
