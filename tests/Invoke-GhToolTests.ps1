@@ -139,7 +139,7 @@ try {
         $files = (Invoke-Git @('show', '--name-only', '--format=', 'HEAD')) -join "`n"
         Assert-True ($files -match '(?m)^b\.txt$') 'source change missing from versioned commit'
         Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in the same commit'
-        Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'version state not in the same commit'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'version state file should not be created'
         Invoke-Git @('reset', '-q', '--hard', $baseCommit) | Out-Null
         Invoke-Git @('clean', '-fdq') | Out-Null
     }
@@ -231,7 +231,7 @@ try {
         $files = (Invoke-Git @('show', '--name-only', '--format=', 'HEAD')) -join "`n"
         Assert-True ($files -match '(?m)^d\.txt$') 'source change missing from vc commit'
         Assert-True ($files -match '(?m)^CHANGELOG\.md$') 'changelog not in vc commit'
-        Assert-True ($files -match '(?m)^\.gh-tool-version\.json$') 'state not in vc commit'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'state file should not be created'
         $changelog = [System.IO.File]::ReadAllText((Join-Path $workRepository 'CHANGELOG.md'))
         $equiv = [string][char]0x2261
         $star = [string][char]0x2B29
@@ -243,13 +243,14 @@ try {
     }
     Test-Case 'vc bumps patch for one feature and auto-fills whats new' {
         Set-Content -LiteralPath (Join-Path $workRepository 'e.txt') -Value 'e'
-        Assert-Succeeds (Invoke-Tool @('vc', 'add search box', '--no-push'))
+        $r = Invoke-Tool @('vc', 'add search box', '--no-push')
+        Assert-Succeeds $r
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.19\.6\b') 'single feature should bump patch, not minor'
         Assert-True ($log -match 'whats new:') 'auto whats new missing'
         Assert-True ($log -match '- add search box') 'auto item missing'
-        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 4.5) "expected 4.5 accumulated points, got $($state.points)"
+        Assert-True ($r.Text -match '4\.50/100\.00 toward next minor') 'expected 4.5 accumulated points derived from changelog'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'state file should not be created'
     }
     Test-Case 'vc counts patch versions sequentially through tens' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.29.9 - seq') | Out-Null
@@ -262,33 +263,49 @@ try {
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.29\.11\b') 'patch did not increment to 11'
     }
-    Test-Case 'vc accumulates feature points and bumps minor at one hundred' {
+    Test-Case 'vc derives accumulated points from changelog and bumps minor at one hundred' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.39.9 - seq') | Out-Null
-        $seedState = "{`n  `"format`": 2,`n  `"threshold`": 100.00,`n  `"version`": `"1.39.9`",`n  `"points`": 95.00`n}`n"
-        [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $seedState, [System.Text.UTF8Encoding]::new($false))
+        $equiv = [string][char]0x2261
+        $star = [string][char]0x2B29
+        $maxItem = 'one two three four five six seven eight'
+        $newLines = @()
+        for ($n = 0; $n -lt 11; $n++) { $newLines += "- $maxItem" }
+        $seedChangelog = @(
+            "# **$equiv CHANGELOG**", '', '---', '', '## [ v1.39.9 ]', '',
+            "**$star whats new**", ''
+        ) + $newLines + @(
+            '', "**$star ui**", '', "- $maxItem",
+            '', "**$star perf**", '', '- one two three four five',
+            '', "**$star refactor**", '', "- $maxItem", ''
+        )
+        [System.IO.File]::WriteAllText((Join-Path $workRepository 'CHANGELOG.md'), ($seedChangelog -join "`n"), [System.Text.UTF8Encoding]::new($false))
+        $seedText = [System.IO.File]::ReadAllText((Join-Path $workRepository 'CHANGELOG.md'))
+        Assert-True ($seedText -match 'v1\.39\.9') 'seed changelog missing'
         Set-Content -LiteralPath (Join-Path $workRepository 'seq3.txt') -Value '3'
-        Assert-Succeeds (Invoke-Tool @('vc', 'add first feature', '--no-push'))
+        $first = Invoke-Tool @('vc', 'add first feature', '--no-push')
+        Assert-Succeeds $first
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.39\.10\b') 'first feature should bump patch below threshold'
-        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 99.0) "expected 99.0 accumulated points, got $($state.points)"
+        Assert-True ($first.Text -match '99\.00/100\.00 toward next minor') 'expected 99.0 accumulated points derived from changelog'
         Set-Content -LiteralPath (Join-Path $workRepository 'seq4.txt') -Value '4'
-        Assert-Succeeds (Invoke-Tool @('vc', 'add second feature', '--no-push'))
+        $second = Invoke-Tool @('vc', 'add second feature', '--no-push')
+        Assert-Succeeds $second
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.40\.0\b') 'second feature should reach one hundred points and bump minor'
-        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 3.0) "minor bump should carry 3.0 points, got $($state.points)"
+        Assert-True ($second.Text -match '3\.00/100\.00 toward next minor') 'minor bump should carry 3.0 points in derived state'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'state file should not be created'
     }
-    Test-Case 'vc ignores old point state without the new format and threshold' {
+    Test-Case 'vc ignores and removes legacy point state file' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v1.49.9 - seq') | Out-Null
         $legacyState = "{`n  `"version`": `"1.49.9`",`n  `"points`": 120.40`n}`n"
         [System.IO.File]::WriteAllText((Join-Path $workRepository '.gh-tool-version.json'), $legacyState, [System.Text.UTF8Encoding]::new($false))
         Set-Content -LiteralPath (Join-Path $workRepository 'seq-legacy.txt') -Value 'legacy'
-        Assert-Succeeds (Invoke-Tool @('vc', 'add legacy feature', '--no-push'))
+        $r = Invoke-Tool @('vc', 'add legacy feature', '--no-push')
+        Assert-Succeeds $r
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v1\.49\.10\b') 'legacy state should reset and bump patch'
-        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 4.0) "legacy state should restart at 4.0 points, got $($state.points)"
+        Assert-True ($r.Text -match '4\.00/100\.00 toward next minor') 'legacy state file should be ignored; points should derive from changelog'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'legacy state file should be removed'
     }
     Test-Case 'vc adds letter suffixes for hotfixes and parses them back' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.10 - hotseed') | Out-Null
@@ -349,12 +366,13 @@ try {
     Test-Case 'vc combines a numeric patch bump with the fractional letter' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.0.0 - frac') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'frac1.txt') -Value 'frac1'
-        Assert-Succeeds (Invoke-Tool @('vc', 'feat: add reporting dashboard', 'whats new: six word item for reporting dashboard; bug fixes: short fix', '--no-push'))
+        $r = Invoke-Tool @('vc', 'feat: add reporting dashboard', 'whats new: six word item for reporting dashboard; bug fixes: short fix', '--no-push')
+        Assert-Succeeds $r
         $log = (Invoke-Git @('log', '-1', '--format=%B')) -join "`n"
         Assert-True ($log -match 'v3\.0\.1d\b') '6.50 points should bump patch and map .50 to letter d'
         Assert-True ($log -match 'whats new:') 'whats new section missing'
-        $state = Get-Content -LiteralPath (Join-Path $workRepository '.gh-tool-version.json') -Raw | ConvertFrom-Json
-        Assert-True ([double]$state.points -eq 6.5) "expected 6.5 accumulated points, got $($state.points)"
+        Assert-True ($r.Text -match '6\.50/100\.00 toward next minor') 'expected 6.5 accumulated points derived from changelog'
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'state file should not be created'
     }
     Test-Case 'vc maps fractional bands a-g' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v3.1.0 - band') | Out-Null

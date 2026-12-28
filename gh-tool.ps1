@@ -7822,12 +7822,51 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 # ----------------------------------------------------------------------------
 # vc: versioned commit template with automatic changelog entry in the same commit
 # ----------------------------------------------------------------------------
+# AGENTS: MANDATORY READING BEFORE SCORING OR WRITING ANY COMMIT MESSAGE.
+# Every agent must read and follow these rules before scoring changes or writing
+# a commit message:
+#
+#   Before scoring changes or writing a commit message, inspect all three:
+#     git status --short
+#     git diff --cached --stat
+#     git diff --cached
+#
+#   1. Score only the staged diff. Do not estimate from memory, and do not score
+#      unstaged, untracked, or already-committed work. If nothing is staged,
+#      stage the intended files first (or ask the user which changes to stage).
+#      Never invent files or changes.
+#   2. Use only the script's own numbers. Take categories, point ranges, bump
+#      thresholds, and the word-count rule (short 1-3 words = minimum, 4-7 =
+#      midpoint, 8+ = maximum) from this file / gh-tool.ps1. Never invent point
+#      values, ranges, or version thresholds.
+#   3. Group, don't count lines. Split the staged diff into logical changes
+#      (features, fixes, docs, tests), assign each to its matching section, and
+#      let the grouping decide the item count.
+#   4. Show the breakdown first. In plain text, list each logical change, its
+#      assigned section, and the points it earns from the script's ranges, then
+#      the total against the existing accumulated points derived from
+#      CHANGELOG.md entries (no separate state file is used).
+#   5. Never force Major. Do not bump X just because many features or high points
+#      were added. Only a real break or migration in an existing API, command,
+#      config, or workflow justifies breaking / Major.
+#   6. Let the script roll the version. Pass the section items to vc (or c / cm /
+#      sh) and let gh-tool.ps1 compute the final vX.Y.Z[a-g] bump and write
+#      CHANGELOG.md (points are derived from the changelog entries).
+#   7. Lowercase conditional sections only. The final message includes only the
+#      relevant populated sections from whats new, bug fixes, why, test (plus
+#      breaking only when rule 5 truly applies), in the canonical order.
+#   8. Ask when something conflicts. If the existing accumulated points, a
+#      previously assigned value, or a pre-existing category/state makes the
+#      score questionable or contradictory, stop and ask the user before
+#      committing.
+# ----------------------------------------------------------------------------
 # Usage:  vc <subject> ["<section>: <item>; <section>: <item>"]
 # Keep the subject short, plain, and straight to the point; it becomes the commit title.
 # Put the details in the sections, which go in the body instead of the title.
-# The same sections are prepended to CHANGELOG.md and the point state is written
-# before the single commit, so the commit holds the changes, changelog, and state.
-# Changelog/state files never add points; only the body sections do.
+# The same sections are prepended to CHANGELOG.md before the single commit, so
+# the commit holds the changes and changelog; accumulated points are derived
+# from the changelog entries themselves. No separate state file is created.
+# Changelog updates never add points; only the body sections do.
 # Default changelog template (unless the user requests another template):
 #   # **<equiv> CHANGELOG**
 #   ---
@@ -7851,7 +7890,6 @@ Register-ShortcutEntry (New-ShortcutEntry 'skill' 'Tool' 'skill [list|install|pa
 # generated is lowercase.
 $VERSIONED_SECTION_ORDER = @('breaking', 'whats new', 'bug fixes', 'refactor', 'perf', 'ui', 'deps', 'why', 'test', 'known issues', 'next')
 $VERSIONED_MINOR_THRESHOLD = 100.0
-$VERSIONED_STATE_FORMAT = 2
 $VERSIONED_LETTERS = @('a', 'b', 'c', 'd', 'e', 'f', 'g')
 $VERSIONED_LETTER_BANDS = [ordered]@{
     a = @(0.01, 0.14)
@@ -7871,6 +7909,7 @@ $VERSIONED_POINT_RANGES = [ordered]@{
     'deps'      = @(0.5, 1.0)
     'test'      = @(0.25, 0.5)
 }
+# Legacy point-state file from older gh-tool versions; only removed during vc.
 $VERSIONED_STATE_FILE_NAME = '.gh-tool-version.json'
 $VERSIONED_CHANGELOG_HEADING = '# **' + [char]0x2261 + ' CHANGELOG**'
 $VERSIONED_CHANGELOG_STAR = [string][char]0x2B29
@@ -8048,39 +8087,98 @@ function Get-VersionedFractionLetter {
     return 'g'
 }
 
-function Read-VersionedPointsState {
+function Get-VersionedChangelogEntries {
+    param([Parameter(Mandatory)][string]$Root)
+    $entries = [System.Collections.Generic.List[object]]::new()
+    $path = Join-Path $Root $CHANGELOG_FILE_NAME
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $entries.ToArray() }
+    $text = [System.IO.File]::ReadAllText($path)
+    $version = $null
+    $sections = $null
+    $currentSection = $null
+    foreach ($line in ($text -split "`r?`n")) {
+        $heading = [regex]::Match($line, '^\s*##\s*(?:\[\s*)?v(?<version>\d+\.\d+\.\d+[a-z]?)(?:\s*\])?\s*$')
+        if ($heading.Success) {
+            if ($null -ne $version) {
+                $entries.Add([pscustomobject]@{ Version = [string]$version; Sections = $sections })
+            }
+            $version = $heading.Groups['version'].Value.ToLowerInvariant()
+            $sections = New-VersionedSectionTable
+            $currentSection = $null
+            continue
+        }
+        if ($null -eq $version) { continue }
+        $labelMatch = [regex]::Match($line, '^\s*\*\*(?<label>[^*]+)\*\*\s*$')
+        if ($labelMatch.Success) {
+            $candidate = ($labelMatch.Groups['label'].Value -replace '^[^A-Za-z]+', '')
+            $candidate = (($candidate.Trim() -replace '\s+', ' ').ToLowerInvariant())
+            if ($VERSIONED_SECTION_ALIASES.ContainsKey($candidate)) {
+                $currentSection = [string]$VERSIONED_SECTION_ALIASES[$candidate]
+            }
+            else { $currentSection = $null }
+            continue
+        }
+        if ($null -eq $currentSection) { continue }
+        if ($line -match '^\s*---\s*$') { $currentSection = $null; continue }
+        $itemMatch = [regex]::Match($line, '^\s*[-*]\s+(?<item>.+?)\s*$')
+        if ($itemMatch.Success) {
+            [void]$sections[$currentSection].Add($itemMatch.Groups['item'].Value.ToLowerInvariant())
+        }
+    }
+    if ($null -ne $version) {
+        $entries.Add([pscustomobject]@{ Version = [string]$version; Sections = $sections })
+    }
+    return $entries.ToArray()
+}
+
+function Get-VersionedAccumulatedPoints {
     param(
         [Parameter(Mandatory)][string]$Root,
         [AllowNull()]$Latest
     )
     if ($null -eq $Latest) { return 0.0 }
-    $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 0.0 }
-    try {
-        $state = [System.IO.File]::ReadAllText($path) | ConvertFrom-Json
-        if ([int]$state.format -ne $VERSIONED_STATE_FORMAT) { return 0.0 }
-        if ([math]::Abs([double]$state.threshold - [double]$VERSIONED_MINOR_THRESHOLD) -gt 0.005) { return 0.0 }
-        if ([string]$state.version -ne [string]$Latest.Full) { return 0.0 }
-        $points = [double]$state.points
-        if ([double]::IsNaN($points) -or [double]::IsInfinity($points) -or $points -lt 0) { return 0.0 }
-        return [math]::Round($points, 2)
+    $entries = @(Get-VersionedChangelogEntries -Root $Root)
+    if ($entries.Count -eq 0) { return 0.0 }
+    $hasLatest = $false
+    foreach ($entry in $entries) {
+        if ([string]$entry.Version -eq [string]$Latest.Full) { $hasLatest = $true; break }
     }
-    catch { return 0.0 }
-}
-
-function Save-VersionedPointsState {
-    param(
-        [Parameter(Mandatory)][string]$Root,
-        [Parameter(Mandatory)][string]$Version,
-        [Parameter(Mandatory)][double]$Points
-    )
-    $path = Join-Path $Root $VERSIONED_STATE_FILE_NAME
-    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
-    $safePoints = [math]::Round($Points, 2)
-    $pointsText = $safePoints.ToString('0.00', $invariant)
-    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', $invariant)
-    $json = "{`n  `"format`": $VERSIONED_STATE_FORMAT,`n  `"threshold`": $thresholdText,`n  `"version`": `"$Version`",`n  `"points`": $pointsText`n}`n"
-    [System.IO.File]::WriteAllText($path, $json, [System.Text.UTF8Encoding]::new($false))
+    if (-not $hasLatest) { return 0.0 }
+    $accumulated = 0.0
+    $previous = $null
+    for ($i = $entries.Count - 1; $i -ge 0; $i--) {
+        $entry = $entries[$i]
+        $parsed = $null
+        if ($entry.Version -match '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<letter>[a-z]?)$') {
+            $parsed = New-SemanticVersionObject -Major ([int]$Matches['major']) -Minor ([int]$Matches['minor']) -Patch ([int]$Matches['patch']) -Letter ([string]$Matches['letter'])
+        }
+        $points = [double](Get-VersionedSectionsPoints -Sections $entry.Sections).Total
+        if ($entry.Sections['breaking'].Count -gt 0) {
+            $accumulated = 0.0
+            $previous = $parsed
+            continue
+        }
+        $reset = $false
+        if ($null -ne $previous -and $null -ne $parsed) {
+            if ($parsed.Major -ne $previous.Major) {
+                $reset = $true
+            }
+            elseif ($parsed.Minor -ne $previous.Minor) {
+                $sequentialMinor = ($parsed.Minor -eq ($previous.Minor + 1)) -and ($parsed.Patch -eq 0)
+                $reachesThreshold = (($accumulated + $points) -ge $VERSIONED_MINOR_THRESHOLD)
+                if (-not ($sequentialMinor -and $reachesThreshold)) { $reset = $true }
+            }
+            elseif ($parsed.Patch -lt $previous.Patch -or $parsed.Patch -gt ($previous.Patch + 1)) {
+                $reset = $true
+            }
+        }
+        if ($reset) { $accumulated = 0.0 }
+        if ($points -gt 0) {
+            $accumulated = [math]::Round(($accumulated + $points) % $VERSIONED_MINOR_THRESHOLD, 2)
+        }
+        $previous = $parsed
+    }
+    return [math]::Round($accumulated, 2)
 }
 
 function Add-VersionedAutoSections {
@@ -8377,7 +8475,7 @@ function Invoke-QuickVersionedCommit {
     $isHotfix = $subjectInfo.Hotfix -or (Test-VersionedHotfixText -Text $inputParts.Sections)
     $pointInfo = Get-VersionedSectionsPoints -Sections $sections
     $latest = Get-LatestVersionNumber -Root $root
-    $accumulated = Read-VersionedPointsState -Root $root -Latest $latest
+    $accumulated = Get-VersionedAccumulatedPoints -Root $root -Latest $latest
 
     $releasePoints = [double]$pointInfo.Total
     $versionFraction = [math]::Round($releasePoints - [math]::Floor($releasePoints), 2)
@@ -8426,9 +8524,12 @@ function Invoke-QuickVersionedCommit {
         foreach ($line in ($commitMessage -split "`n")) { Write-LogDryRun "  $line" }
         Write-LogDryRun "prepend to ${CHANGELOG_FILE_NAME}:"
         foreach ($line in ($changelogEntry -split "`n")) { Write-LogDryRun "  $line" }
-        Write-LogDryRun "write ${VERSIONED_STATE_FILE_NAME} (version v$version, $progressText)"
+        $legacyStatePath = Join-Path $root $VERSIONED_STATE_FILE_NAME
+        if (Test-Path -LiteralPath $legacyStatePath -PathType Leaf) {
+            Write-LogDryRun "remove legacy ${VERSIONED_STATE_FILE_NAME} (points are derived from ${CHANGELOG_FILE_NAME})"
+        }
         $pushText = if ($options.NoPush) { 'no push (--no-push)' } else { "push '$($Context.TargetBranch)'" }
-        Write-LogDryRun "stage all, commit changes with $CHANGELOG_FILE_NAME and $VERSIONED_STATE_FILE_NAME in one commit, $pushText"
+        Write-LogDryRun "stage all, commit changes with $CHANGELOG_FILE_NAME in one commit, $pushText"
         Complete-Step -Context $Context -Name $stepName -Detail "v$version planned"
         return
     }
@@ -8442,7 +8543,11 @@ function Invoke-QuickVersionedCommit {
         }
     }
     Update-VersionedChangelogFile -Root $root -Section $changelogEntry
-    Save-VersionedPointsState -Root $root -Version $version -Points $newAccumulated
+    $legacyStatePath = Join-Path $root $VERSIONED_STATE_FILE_NAME
+    if (Test-Path -LiteralPath $legacyStatePath -PathType Leaf) {
+        Remove-Item -LiteralPath $legacyStatePath -Force
+        Write-LogInfo "Removed legacy ${VERSIONED_STATE_FILE_NAME}; points are derived from ${CHANGELOG_FILE_NAME}."
+    }
     $options.All = $true
     $options.Message = $commitMessage
     Invoke-Staging -Context $Context
@@ -8466,7 +8571,7 @@ function Invoke-QuickVersionedCommit {
     Show-VersionedMessageBlock -Title "changelog v$version" -Text $changelogEntry
     Write-Host ''
     Write-Host "  commit       $mainHash" -ForegroundColor Green
-    Write-Host "  files        changes + $CHANGELOG_FILE_NAME + $VERSIONED_STATE_FILE_NAME (one commit)"
+    Write-Host "  files        changes + $CHANGELOG_FILE_NAME (one commit)"
     Complete-Step -Context $Context -Name $stepName -Detail "v$version ($mainHash)"
 }
 

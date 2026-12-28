@@ -2,6 +2,22 @@
 
 ---
 
+## [ v0.2.4d ]
+
+**⬩ bug fixes**
+
+- derive commit points from changelog and remove legacy state file
+
+**⬩ why**
+
+- agents must inspect staged diff and follow the mandatory scoring rules
+
+**⬩ test**
+
+- update offline versioned commit tests and pester suite
+
+---
+
 ## [ v0.2.3g ]
 
 ---

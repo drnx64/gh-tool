@@ -65,7 +65,7 @@ After the `g` launcher is installed, use `g` for every gh-tool command. It is sh
 
 | Need | Plain `gh` | `gh-tool` |
 |---|---|---|
-| Commit safely | Remember to stage, scan, write a versioned message, update the changelog | `c fix login redirect` stages, secret-scans, writes the mandatory `vc` changelog entry and point state, commits, and pushes |
+| Commit safely | Remember to stage, scan, write a versioned message, update the changelog | `c fix login redirect` stages, secret-scans, writes the mandatory `vc` changelog entry, computes points from it, commits, and pushes |
 | Preview mutations | Re-run commands by hand or remember which flags are read-only | `--dry-run` on every verb prints the exact git command, REST call, or CLI call without changing anything |
 | Agent output | Parse prose or run many `--json` flags with different schemas | Global `--json` gives one stable envelope with `ok`, `verb`, `data`, `warnings`, `dryRun`, and `suggestedNextCommand`; `--compact` gives TOON-like lines |
 | Idempotent automation | 422 errors if a PR, release, label, or milestone already exists | Writes check existing releases, labels, milestones, variables, and PRs before posting and report `skipped` instead of duplicating |
@@ -600,7 +600,7 @@ g oo list                    # show undo history
 
 ### Versioned commits (`vc`) with automatic changelog
 
-`vc` calculates the next version, writes a short, plain commit title, puts the details in the body sections, writes the same version and sections into `CHANGELOG.md` plus the point state, commits everything in one commit, and pushes. Keep the subject short and straight to the point; put the detail in the section arguments so it lands in the body instead of the title. The generated changelog entry does not add points.
+`vc` calculates the next version, writes a short, plain commit title, puts the details in the body sections, writes the same version and sections into `CHANGELOG.md`, derives accumulated points from the changelog entries (no extra state file), commits everything in one commit, and pushes. Keep the subject short and straight to the point; put the detail in the section arguments so it lands in the body instead of the title. The generated changelog entry does not add points.
 
 Unless the user requests another changelog template, `CHANGELOG.md` uses this format (no commit hash, since the changelog is in the same commit):
 
@@ -662,13 +662,13 @@ Version rules used by `vc` (point-based, so small changes do not skip `Z`):
   - `bug fixes`, `deps`: 0.5 - 1.0 points
   - `test`: 0.25 - 0.5 points
   - `breaking`, `why`, `known issues`, `next`: metadata only (`breaking` triggers a major bump)
-- Points accumulate in `.gh-tool-version.json` across releases since the last minor/major bump.
+- Points are derived from the `CHANGELOG.md` entries themselves across releases since the last minor/major bump; no separate state file is created (any legacy `.gh-tool-version.json` is ignored and removed by the next `vc`).
 - **X (major):** breaking changes, major rewrites, or >50 features + bug fixes; resets Y, Z and the letter.
 - **Y (minor):** only when accumulated points reach **100.0**; the remainder carries over and Z resets to 0. A feature release normally bumps Z so patches are not skipped.
 - **Z (patch):** any normal release worth **1.0 or more points** below the 100.0 threshold increments Z by one (`9 -> 10 -> 11`, never skips tens). Whole-point releases drop the letter; fractional releases keep the numeric bump and add the fraction letter.
 - **letter (patch letter):** the fractional part of the release points selects a letter: `a` 0.01-0.14, `b` 0.15-0.28, `c` 0.29-0.42, `d` 0.43-0.56, `e` 0.57-0.70, `f` 0.71-0.85, `g` 0.86-0.99. A fractional release under 1.0 point keeps the current patch and takes its band letter (`0.50 -> d`, `0.63 -> e`). If that letter is not newer than the current one, advance to the next letter; after `g` (or a legacy higher letter), roll to the next patch Z. Explicit `hotfix:`/`micro fix:` always uses a letter.
 - **Examples:** `0.50` points -> `v1.2.3d`; `0.63` points -> `v1.2.3e`; `6.38` points -> `v1.2.4c`; `2.00` points -> `v1.2.4`.
-- The commit body, `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` with `**⬩ section**` blocks for the same sections), and `.gh-tool-version.json` point state are all in the same `vc` commit. If the latest version changes outside `vc`, or the threshold/state format changes, accumulation resets.
+- The commit body, `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` with `**⬩ section**` blocks for the same sections) are all in the same `vc` commit. If the latest version changes outside `vc` in a way the changelog sequence cannot explain, accumulation resets.
 - Only the populated body sections add points; writing or updating the changelog never adds points.
 - Only filled sections appear in the commit body and `CHANGELOG.md`: `breaking`, `whats new`, `bug fixes`, `refactor`, `perf`, `ui`, `deps`, `why`, `test`, `known issues`, `next`
 
