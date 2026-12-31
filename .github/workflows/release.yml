@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish release
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+      SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run offline tests
+        shell: pwsh
+        run: pwsh -NoProfile -File tests/Invoke-GhToolTests.ps1
+
+      - name: Run Pester tests
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version -ge [version]'5.0.0' })) {
+            Install-Module Pester -Force -SkipPublisherCheck -Scope CurrentUser -RequiredVersion 5.7.1
+          }
+          Import-Module Pester -MinimumVersion 5.0.0
+          $result = Invoke-Pester -Path ./tests/GhTool.Platform.Tests.ps1 -PassThru -Output Detailed
+          if ($result.FailedCount -gt 0) { exit 1 }
+
+      - name: Build archive and manifests
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File packaging/build-release.ps1 -Tag "${{ github.ref_name }}" -OutputDirectory dist
+
+      - name: Publish GitHub release
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -like 'gh-tool-*' } | ForEach-Object FullName)
+          $files += @(Get-ChildItem dist/packaging -Recurse -File | ForEach-Object FullName)
+          if (-not $files) { throw 'No release assets were built.' }
+          & gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            & gh release upload $tag @files --clobber
+          }
+          else {
+            & gh release create $tag @files --title "gh-tool $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish Scoop bucket manifest
+        if: env.SCOOP_BUCKET_TOKEN != ''
+        shell: pwsh
+        run: |
+          $bucket = Join-Path $env:RUNNER_TEMP 'scoop-bucket'
+          git clone "https://x-access-token:$($env:SCOOP_BUCKET_TOKEN)@github.com/drnx64/scoop-bucket.git" $bucket
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $targetDirectory = Join-Path $bucket 'bucket'
+          if (-not (Test-Path -LiteralPath $targetDirectory)) { $targetDirectory = $bucket }
+          Copy-Item -LiteralPath 'dist/packaging/scoop/gh-tool.json' -Destination (Join-Path $targetDirectory 'gh-tool.json') -Force
+          Push-Location $bucket
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -m "Update gh-tool to ${{ github.ref_name }}" || Exit 0
+          git push
+          $code = $LASTEXITCODE
+          Pop-Location
+          exit $code
+
+      - name: Publish PowerShell Gallery module
+        if: env.PSGALLERY_API_KEY != ''
+        shell: pwsh
+        env:
+          PSGALLERY_API_KEY: ${{ secrets.PSGALLERY_API_KEY }}
+        run: |
+          Publish-Module -Path 'dist/packaging/psgallery/gh-tool' -NuGetApiKey $env:PSGALLERY_API_KEY -Force

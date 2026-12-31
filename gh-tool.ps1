@@ -520,6 +520,11 @@ param(
 
     [switch]$DryRun,
 
+    [Alias('ExplainPoints')]
+    [switch]$Explain,
+
+    [switch]$Recalc,
+
     [switch]$Json,
 
     [switch]$Compact,
@@ -719,6 +724,9 @@ $GNU_OPTION_TABLE = @{
     '--values'      = @{ Parameter = 'Values';     ValueKind = 'List' }
     '--apply'       = @{ Parameter = 'Apply';      ValueKind = 'None' }
     '--dry-run'     = @{ Parameter = 'DryRun';     ValueKind = 'None' }
+    '--explain'     = @{ Parameter = 'Explain';    ValueKind = 'None' }
+    '--explain-points' = @{ Parameter = 'Explain'; ValueKind = 'None' }
+    '--recalc'      = @{ Parameter = 'Recalc';     ValueKind = 'None' }
     '--verbose-log' = @{ Parameter = 'VerboseLog'; ValueKind = 'None' }
     '--json'        = @{ Parameter = 'Json';       ValueKind = 'None' }
     '--compact'     = @{ Parameter = 'Compact';    ValueKind = 'None' }
@@ -1225,6 +1233,14 @@ $script:SHORTCUTS = @(
         $parameters = @{ Amend = $true; All = $true; Force = $true }
         if ($text) { $parameters.Message = $text }
         return $parameters
+    }
+    New-ShortcutEntry 'push' 'Ship and commit' 'push [--force]' 'push the current branch without committing or opening a pull request' {
+        param($Words)
+        return (New-ActionParameters 'push' $Words)
+    }
+    New-ShortcutEntry 'ps' 'Ship and commit' 'ps [--force]' 'alias for push' {
+        param($Words)
+        return (New-ActionParameters 'push' $Words)
     }
     New-ShortcutEntry 'pr' 'Ship and commit' 'pr [title]' 'push the current branch and open a pull request' {
         param($Words)
@@ -4619,6 +4635,18 @@ function Get-RepositoryKey {
     return $null
 }
 
+function Find-AccountForRepositoryOwner {
+    param(
+        [AllowNull()]$Config,
+        [AllowNull()][AllowEmptyString()][string]$Owner
+    )
+    if ($null -eq $Config -or [string]::IsNullOrWhiteSpace($Owner)) { return $null }
+    $wanted = $Owner.ToLowerInvariant()
+    return (@($Config.Accounts | Where-Object {
+                ([string]$_.id).ToLowerInvariant() -eq $wanted -or ([string]$_.login).ToLowerInvariant() -eq $wanted
+            }) | Select-Object -First 1)
+}
+
 function Resolve-RequestedAccountId {
     param(
         [Parameter(Mandatory)]$Options,
@@ -4627,18 +4655,38 @@ function Resolve-RequestedAccountId {
     if ($Options.Account) { return [string]$Options.Account }
 
     $key = Get-RepositoryKey -Repository $Repository
-    if (-not $key) { return $null }
-    $state = Read-ToolState
-    if (-not $state.pins.ContainsKey($key)) { return $null }
-
-    $pinned = [string]$state.pins[$key]
-    $config = Get-AccountsConfig
-    if (-not $config -or @($config.Accounts | Where-Object { $_.id -eq $pinned }).Count -eq 0) {
-        Write-LogWarning "This repository is pinned to account '$pinned', which no longer exists. Unpin with: ap none"
-        return $null
+    $state = if ($key) { Read-ToolState } else { $null }
+    if ($key -and $state.pins.ContainsKey($key)) {
+        $pinned = [string]$state.pins[$key]
+        $config = Get-AccountsConfig
+        if (-not $config -or @($config.Accounts | Where-Object { $_.id -eq $pinned }).Count -eq 0) {
+            Write-LogWarning "This repository is pinned to account '$pinned', which no longer exists. Unpin with: ap none"
+            return $null
+        }
+        Write-LogDebug "Using the account '$pinned' pinned to $key"
+        return $pinned
     }
-    Write-LogDebug "Using the account '$pinned' pinned to $key"
-    return $pinned
+
+    $config = Get-AccountsConfig
+    $ownerAccount = Find-AccountForRepositoryOwner -Config $config -Owner ([string]$Repository.Owner)
+    if ($ownerAccount) {
+        $defaultId = if ($config) { [string]$config.Default } else { '' }
+        if (-not $defaultId -or $defaultId -ne [string]$ownerAccount.id) {
+            Write-LogInfo "Using account '$($ownerAccount.id)' because it matches repository owner '$($Repository.Owner)'."
+        }
+        return [string]$ownerAccount.id
+    }
+    if ($config -and $config.Default -and $Repository.Owner) {
+        $defaultAccount = @($config.Accounts | Where-Object { $_.id -eq $config.Default }) | Select-Object -First 1
+        if ($defaultAccount) {
+            $owner = ([string]$Repository.Owner).ToLowerInvariant()
+            $identities = @(([string]$defaultAccount.id).ToLowerInvariant(), ([string]$defaultAccount.login).ToLowerInvariant())
+            if ($identities -notcontains $owner) {
+                Write-LogWarning "Repository owner '$($Repository.Owner)' does not match active account '$($defaultAccount.id)'; pass -Account <id> or pin with 'ap <id>' if this repo needs another account."
+            }
+        }
+    }
+    return $null
 }
 
 # --- token encryption (Windows DPAPI: only the same Windows user on the same machine can decrypt) ---
@@ -5102,6 +5150,9 @@ function Get-QuickViolations {
     $violations = [System.Collections.Generic.List[string]]::new()
     if (-not $QUICK_ACTIONS.Contains([string]$Options.Action)) {
         $violations.Add("Unknown action '$($Options.Action)'. Known: $(@($QUICK_ACTIONS.Keys) -join ', ').")
+    }
+    if ($Options.Action -eq 'push' -and $Options.NoPush) {
+        $violations.Add('push cannot be combined with --no-push.')
     }
     return $violations
 }
@@ -5821,6 +5872,15 @@ function Invoke-QuickUndo {
     if ($wasPushed) {
         Write-LogWarning "That commit was already pushed to $upstream. Pushing the rewritten branch needs: am  (or --force)."
     }
+}
+
+function Invoke-QuickPush {
+    param([Parameter(Mandatory)]$Context)
+    $branch = [string]$Context.TargetBranch
+    if (-not $branch) {
+        throw (New-ToolException -Message 'Cannot push from a detached HEAD.' -Hint 'Check out a branch first (br <name> or ck <branch>), then run push again.')
+    }
+    Invoke-BranchPush -Context $Context
 }
 
 function Invoke-QuickRevert {
@@ -7784,6 +7844,7 @@ Register-QuickAction -Name 'multi'  -Handler 'Invoke-QuickMultiRepository' -Scop
 Register-QuickAction -Name 'doctor' -Handler 'Invoke-QuickDoctor'         -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'update' -Handler 'Invoke-QuickUpdate'         -Scope 'none'
 Register-QuickAction -Name 'skill'  -Handler 'Invoke-QuickSkill'          -Scope 'none'
+Register-QuickAction -Name 'push'   -Handler 'Invoke-QuickPush'           -Scope 'repo'
 
 Register-ShortcutEntry (New-ShortcutEntry 'oo' 'History' 'oo [list]' 'undo the last thing this tool did (commit, undo, delete, restore, rebase...); list shows the history' {
         param($Words)
@@ -8131,6 +8192,24 @@ function Get-VersionedChangelogEntries {
     return $entries.ToArray()
 }
 
+function Get-VersionedEntryItemScores {
+    param([Parameter(Mandatory)]$Sections)
+    $items = [System.Collections.Generic.List[object]]::new()
+    foreach ($name in $VERSIONED_SECTION_ORDER) {
+        if (-not $VERSIONED_POINT_RANGES.Contains($name)) { continue }
+        foreach ($item in $Sections[$name]) {
+            $words = @($item -split '\s+' | Where-Object { $_ }).Count
+            $items.Add([pscustomobject]@{
+                    Section = $name
+                    Item    = [string]$item
+                    Words   = $words
+                    Points  = (Get-VersionedItemPoints -Section $name -Item $item)
+                })
+        }
+    }
+    return $items.ToArray()
+}
+
 function Get-VersionedAccumulatedPoints {
     param(
         [Parameter(Mandatory)][string]$Root,
@@ -8179,6 +8258,63 @@ function Get-VersionedAccumulatedPoints {
         $previous = $parsed
     }
     return [math]::Round($accumulated, 2)
+}
+
+function Get-VersionedPointTimeline {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowNull()]$Latest
+    )
+    $result = [pscustomobject]@{ Available = $false; Accumulated = 0.0; Entries = @() }
+    if ($null -eq $Latest) { return $result }
+    $entries = @(Get-VersionedChangelogEntries -Root $Root)
+    if ($entries.Count -eq 0) { return $result }
+    $hasLatest = $false
+    foreach ($entry in $entries) {
+        if ([string]$entry.Version -eq [string]$Latest.Full) { $hasLatest = $true; break }
+    }
+    if (-not $hasLatest) { return $result }
+    $result.Available = $true
+    $timeline = [System.Collections.Generic.List[object]]::new()
+    $accumulated = 0.0
+    $previous = $null
+    for ($i = $entries.Count - 1; $i -ge 0; $i--) {
+        $entry = $entries[$i]
+        $parsed = $null
+        if ($entry.Version -match '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<letter>[a-z]?)$') {
+            $parsed = New-SemanticVersionObject -Major ([int]$Matches['major']) -Minor ([int]$Matches['minor']) -Patch ([int]$Matches['patch']) -Letter ([string]$Matches['letter'])
+        }
+        $scores = Get-VersionedSectionsPoints -Sections $entry.Sections
+        $points = [double]$scores.Total
+        $reset = ''
+        if ($entry.Sections['breaking'].Count -gt 0) {
+            $accumulated = 0.0
+            $reset = 'breaking section'
+            $previous = $parsed
+            $timeline.Add([pscustomobject]@{ Version = [string]$entry.Version; Points = $points; Reset = $reset; Accumulated = 0.0; Items = @(Get-VersionedEntryItemScores -Sections $entry.Sections) })
+            continue
+        }
+        if ($null -ne $previous -and $null -ne $parsed) {
+            if ($parsed.Major -ne $previous.Major) { $reset = 'out-of-band major version' }
+            elseif ($parsed.Minor -ne $previous.Minor) {
+                $sequentialMinor = ($parsed.Minor -eq ($previous.Minor + 1)) -and ($parsed.Patch -eq 0)
+                if (-not ($sequentialMinor -and (($accumulated + $points) -ge $VERSIONED_MINOR_THRESHOLD))) { $reset = 'out-of-band minor version' }
+            }
+            elseif ($parsed.Patch -lt $previous.Patch -or $parsed.Patch -gt ($previous.Patch + 1)) { $reset = 'out-of-band patch version' }
+        }
+        if ($reset) { $accumulated = 0.0 }
+        if ($points -gt 0) {
+            $accumulated = [math]::Round(($accumulated + $points) % $VERSIONED_MINOR_THRESHOLD, 2)
+        }
+        $timeline.Add([pscustomobject]@{
+                Version = [string]$entry.Version; Points = $points; Reset = $reset
+                Accumulated = $accumulated; Items = @(Get-VersionedEntryItemScores -Sections $entry.Sections)
+            })
+        $previous = $parsed
+    }
+    $result.Entries = $timeline.ToArray()
+    $result.Accumulated = [math]::Round($accumulated, 2)
+    return $result
 }
 
 function Add-VersionedAutoSections {
@@ -8419,6 +8555,39 @@ function Update-VersionedChangelogFile {
     [System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
+function Show-VersionedPointsExplanation {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)]$Options
+    )
+    $latest = Get-LatestVersionNumber -Root $Root
+    $timeline = Get-VersionedPointTimeline -Root $Root -Latest $latest
+    $latestLabel = if ($latest) { "v$($latest.Full)" } else { 'none' }
+    Write-Host ''
+    Write-Host "  Commit points derived from $CHANGELOG_FILE_NAME (latest $latestLabel)" -ForegroundColor Cyan
+    if (-not $timeline.Available) {
+        Write-Host '    No changelog entry matches the latest version; accumulated points start at 0.00.' -ForegroundColor DarkGray
+    }
+    foreach ($entry in $timeline.Entries) {
+        $resetText = if ($entry.Reset) { "  reset: $($entry.Reset)" } else { '' }
+        Write-Host ("    v{0,-12} {1,6:0.00} points  accumulated {2,6:0.00}{3}" -f $entry.Version, [double]$entry.Points, [double]$entry.Accumulated, $resetText)
+        foreach ($item in $entry.Items) {
+            Write-Host ("      {0,-10} {1,6:0.00}  ({2} words) {3}" -f $item.Section, [double]$item.Points, $item.Words, $item.Item) -ForegroundColor DarkGray
+        }
+        if ($entry.Reset) {
+            Write-Host ("      {0,-10} {1,6:0.00}  ({2} words) {3}" -f 'breaking', [double]$entry.Points, '-', 'triggered major reset') -ForegroundColor DarkGray
+        }
+    }
+    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+    $accumulatedText = ([double]$timeline.Accumulated).ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+    Write-Host ''
+    Write-Host "    Accumulated: $accumulatedText/$thresholdText toward next minor" -ForegroundColor Green
+    $entryCount = $timeline.Entries.Count
+    if ($Options.Recalc) {
+        Write-Host ("    Recalculated from {0} changelog release entr{1}; no state file is needed." -f $entryCount, $(if ($entryCount -eq 1) { 'y' } else { 'ies' })) -ForegroundColor Green
+    }
+}
+
 function Show-VersionedMessageBlock {
     param(
         [Parameter(Mandatory)][string]$Title,
@@ -8453,6 +8622,13 @@ function Invoke-QuickVersionedCommit {
     $options = $Context.Options
     $root = $Context.Repository.Root
     Enter-Step -Report $Context.Report -Name $stepName
+
+    if ($options.Explain -or $options.Recalc) {
+        Show-VersionedPointsExplanation -Root $root -Options $options
+        $detail = if ($options.Recalc) { 'recalculated points from changelog (no commit)' } else { 'explained points from changelog (no commit)' }
+        Complete-Step -Context $Context -Name $stepName -Detail $detail
+        return
+    }
 
     $status = Invoke-GitCommand -Arguments @('status', '--porcelain=v1') -WorkingDirectory $root
     $entries = @(ConvertFrom-PorcelainEntries -Lines @($status.Output))
@@ -11007,6 +11183,8 @@ $toolOptions = [pscustomobject]@{
     Rename     = $Rename
     Verify     = $Verify.IsPresent
     DryRun     = $DryRun.IsPresent
+    Explain    = $Explain.IsPresent
+    Recalc     = $Recalc.IsPresent
     Json       = $Json.IsPresent
     Compact    = $Compact.IsPresent
     CacheTtl   = $CacheTtl

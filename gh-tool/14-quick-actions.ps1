@@ -144,6 +144,9 @@ function Get-QuickViolations {
     if (-not $QUICK_ACTIONS.Contains([string]$Options.Action)) {
         $violations.Add("Unknown action '$($Options.Action)'. Known: $(@($QUICK_ACTIONS.Keys) -join ', ').")
     }
+    if ($Options.Action -eq 'push' -and $Options.NoPush) {
+        $violations.Add('push cannot be combined with --no-push.')
+    }
     return $violations
 }
 

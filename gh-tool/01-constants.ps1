@@ -144,6 +144,9 @@ $GNU_OPTION_TABLE = @{
     '--values'      = @{ Parameter = 'Values';     ValueKind = 'List' }
     '--apply'       = @{ Parameter = 'Apply';      ValueKind = 'None' }
     '--dry-run'     = @{ Parameter = 'DryRun';     ValueKind = 'None' }
+    '--explain'     = @{ Parameter = 'Explain';    ValueKind = 'None' }
+    '--explain-points' = @{ Parameter = 'Explain'; ValueKind = 'None' }
+    '--recalc'      = @{ Parameter = 'Recalc';     ValueKind = 'None' }
     '--verbose-log' = @{ Parameter = 'VerboseLog'; ValueKind = 'None' }
     '--json'        = @{ Parameter = 'Json';       ValueKind = 'None' }
     '--compact'     = @{ Parameter = 'Compact';    ValueKind = 'None' }

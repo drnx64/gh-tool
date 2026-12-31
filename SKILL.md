@@ -116,7 +116,7 @@ Get-Command g -ErrorAction SilentlyContinue
 
 ### 5. Behaviors you must account for
 
-- **`sh` and `c` push.** `c`, `sh`, `pr`, `am`, `-m`, `-a`, `-b`, `-f`, and `--pr` all reach the push step. For a commit that stays local, use `cm` or add `--no-push`.
+- **`sh` and `c` push.** `c`, `sh`, `push`, `ps`, `pr`, `am`, `-m`, `-a`, `-b`, `-f`, and `--pr` all reach the push step. For a commit that stays local, use `cm` or add `--no-push`.
 - **`sh` is the biggest hammer:** it stages everything, commits, pushes, opens a PR, and arms auto-merge, branching off main for you if you are on it. Auto-merge lands code on the default branch, so use `sh` only with the user's approval, or use `sh --draft` (no auto-merge), or do it in steps with `c` then `pr`.
 - `-a` and all-staging verbs run `git add -A`, excluding every `.env` file and any path matched by `.gh-toolignore` at the repository root. An explicit `--paths` stages a file even if `.gh-toolignore` lists it.
 - With nothing staged, the commit step is skipped with a warning.
@@ -147,7 +147,7 @@ Get-Command g -ErrorAction SilentlyContinue
 ### 7. Accounts and secrets
 
 - Two GitHub accounts are configured: `chqrlzz-dev` and `drnx64`. Select one with `--account <id>`. Use the account the user names or the one that owns the repository. `st` shows the remote owner and the account row. If it is unclear, run `ac` (it never prints a PAT) and ask the user. Never guess, because a wrong identity pushes and authors as the wrong person.
-- **Account choice order:** `--account` for this run, then the account pinned to this repository (`ap`), then the active account (`au`), then a legacy `GITHUB_TOKEN` from `.env` or the environment. `ap` with no id shows the pin.
+- **Account choice order:** `--account` for this run, then the account pinned to this repository (`ap`), then the account whose `id` or `login` matches the repository owner, then the active account (`au`), then a legacy `GITHUB_TOKEN` from `.env` or the environment. gh-tool auto-selects the owner-matched account; if the owner matches none, it keeps the active account and warns. `ap` with no id shows the pin.
 - `av` checks every PAT: owner, scopes, and expiry. A stored login that does not match its PAT is corrected and reported.
 - On Windows the PATs in `gh-accounts.json` are encrypted with DPAPI (after `ae`, or when saved by a current version). They only decrypt for the same Windows user on the same machine. A locked PAT shows as `PAT locked` in `ac`.
 - Never open, print, copy, or commit `gh-accounts.json`, `gh-tool.state.json`, `gh-tool.journal.json`, or any `.env` token, and never paste a token into a command. These files do not belong inside a project repository.
@@ -177,10 +177,11 @@ Call pattern: `& "C:\Users\ADMIN\Projects\.opencode\gh-tool\gh-tool.ps1" <verb> 
 | `c [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push the current branch. |
 | `cm [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit locally, no push. |
 | `am [message]` | Fold all changes into the last commit and force-push with lease. Needs approval. |
+| `push [--force]` / `ps [--force]` | Push the current branch without committing or opening a pull request. Sets upstream when missing; `--force` uses force-with-lease. |
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**⬩ section**` blocks, no hash, `---` separators). Auto version, lowercase template body, accumulated points derived from the changelog entries (no separate state file), then push. `--no-push` keeps the commit local. |
+| `vc <subject> [section: item; ...]` | Versioned single commit: keep the subject short, plain, and straight to the point (it becomes the title); details go in sections, which go in the body and the matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**⬩ section**` blocks, no hash, `---` separators). Auto version, lowercase template body, accumulated points derived from the changelog entries (no separate state file), then push. `--no-push` keeps the commit local. `vc --explain` prints the point breakdown from `CHANGELOG.md`; `vc --recalc` / `--explain-points` recalculates and prints it without committing. |
 
 ### Look around (read-only)
 

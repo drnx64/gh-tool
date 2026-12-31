@@ -19,3 +19,6 @@ Thumbs.db
 # base
 !.env.example
 *.log
+
+# release build output
+dist/

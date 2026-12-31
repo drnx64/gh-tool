@@ -10,7 +10,7 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 
 ![30-second gh-tool demo](docs/demo.gif)
 
-> 30-second tour: `st` -> `c` versioned commit -> `pr --checks` -> `run list` -> `release create` with `--json`/`--dry-run`. The GIF is a placeholder in this repository; replace `docs/demo.gif` with a fresh recording when the UI changes.
+> 30-second tour: `st` -> `c` versioned commit -> `pr --checks` -> `run list` -> `run dispatch` -> `release create` -> `checks` -> `api`, including dry-run previews and idempotent writes. Regenerate `docs/demo.gif` if the output layout changes.
 
 ---
 
@@ -22,11 +22,11 @@ It also includes `SKILL.md`, a ready-to-use instruction file for AI coding agent
 Install-Module gh-tool -Scope CurrentUser
 ```
 
-`gh-tool.psd1` and `gh-tool.psm1` wrap the bundled `gh-tool.ps1` beside them.
+`gh-tool.psd1` and `gh-tool.psm1` wrap the bundled `gh-tool.ps1` beside them. On a version tag, the release workflow publishes the staged module to PowerShell Gallery when the `PSGALLERY_API_KEY` repository secret is set.
 
 ### Scoop
 
-Manifest: `packaging/scoop/gh-tool.json`.
+Manifest: `packaging/scoop/gh-tool.json`. The release workflow updates the `drnx64/scoop-bucket` manifest when the `SCOOP_BUCKET_TOKEN` repository secret is set.
 
 ```powershell
 scoop bucket add drnx64 https://github.com/drnx64/scoop-bucket
@@ -35,7 +35,7 @@ scoop install gh-tool
 
 ### Winget
 
-Manifest: `packaging/winget/drnx64.gh-tool.yaml` (update the release SHA256 before submitting).
+Manifest template: `packaging/winget/drnx64.gh-tool.yaml`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, builds `gh-tool-<version>.zip`, writes its `.sha256`, renders the Winget and Scoop manifests with the real checksum under `dist/packaging/`, and attaches everything to the GitHub release. Submit the rendered Winget manifest with `wingetcreate submit` after the release exists; `packaging/build-release.ps1 -Tag v<version>` can also build and render locally.
 
 ```powershell
 winget install drnx64.gh-tool
@@ -83,8 +83,10 @@ gh-tool.ps1                     the main bundled script - always run this one
 gh-tool\                        helper modules loaded by gh-tool.ps1 (keep this folder next to it)
 gh-tool\29-platform.ps1         workflows, checks, releases, labels, milestones, projects, secrets, vars, search, api
 gh-tool.psd1 / gh-tool.psm1     PowerShell Gallery module wrapper
-packaging\scoop\gh-tool.json    Scoop manifest
-packaging\winget\drnx64.gh-tool.yaml  Winget manifest
+packaging\scoop\gh-tool.json    Scoop manifest template
+packaging\winget\drnx64.gh-tool.yaml  Winget manifest template
+packaging\build-release.ps1     builds the release zip, SHA256 file, and rendered Scoop/Winget/Gallery packages
+.github\workflows\release.yml   tag-driven release: tests, package, publish GitHub assets, optional Scoop/Gallery publish
 tests\Invoke-GhToolTests.ps1    offline integration tests (safe, never touches GitHub)
 tests\GhTool.Platform.Tests.ps1 Pester tests mocking GitHub API calls per platform verb
 gh-tool-commands.md             full command list
@@ -92,7 +94,7 @@ SKILL.md                        instructions for AI coding agents
 gh-accounts.template.json       safe example accounts file (no real token)
 build-single-file.ps1           optional: bundle everything into one file
 .github\workflows\ci.yml        CI: Windows (PS 5.1 + 7), macOS, Linux; Pester + offline tests + bundle check
-docs\demo.gif                   30-second demo placeholder
+docs\demo.gif                   30-second demo
 README.md                       this file
 ```
 
@@ -225,7 +227,7 @@ gh-tool ac
 
 ### Tests and CI
 
-- `tests\Invoke-GhToolTests.ps1`: offline end-to-end tests using throwaway Git repositories (31 cases).
+- `tests\Invoke-GhToolTests.ps1`: offline end-to-end tests using throwaway Git repositories (34 cases).
 - `tests\GhTool.Platform.Tests.ps1`: Pester tests that mock `Invoke-GitHubApi` and `Invoke-GitHubMutation` per platform verb (workflows, checks, releases, labels, milestones, Projects v2, secrets, variables, search, raw API, JSON output, cache).
 - `.github\workflows\ci.yml` runs Pester on Windows PowerShell 5.1, PowerShell 7 on Windows/macOS/Linux, plus the offline suite, parse checks, and a bundle freshness check.
 
@@ -468,6 +470,8 @@ Or pin an account to one repository:
 g ap demo-account
 ```
 
+If a repository is not pinned and its remote owner matches one of your accounts (by `id` or `login`), gh-tool selects that account automatically. When the owner matches no account, it keeps the active account and prints a warning showing how to pass `--account <id>` or pin the repository with `ap <id>`.
+
 ### Step 6 — Test it inside a Git repository
 
 Open a project folder that is a Git repository, then run:
@@ -589,6 +593,7 @@ Every commit uses the mandatory versioned `vc` template: a conventional title, a
 ```powershell
 g c fix login redirect       # stage all, versioned commit (vc), push current branch
 g cm add search box          # stage all, versioned commit locally (no push)
+g push                       # push the current branch without committing (alias: g ps; --force uses force-with-lease)
 g c fix typo --dry-run       # preview what would happen
 g sh add search box          # branch, versioned commit, push, open PR, auto-merge
 g pr Add dark mode           # push branch and open a pull request
@@ -638,6 +643,13 @@ Preview without changing anything:
 
 ```powershell
 g vc "fix table widths" "bug fixes: clipped 3-digit numbers; ui: resizable columns" --dry-run
+```
+
+Explain how accumulated points are derived from `CHANGELOG.md`, or recalculate them without committing:
+
+```powershell
+g vc --explain
+g vc --recalc
 ```
 
 Keep the commit local:

@@ -263,6 +263,15 @@ function Invoke-QuickUndo {
     }
 }
 
+function Invoke-QuickPush {
+    param([Parameter(Mandatory)]$Context)
+    $branch = [string]$Context.TargetBranch
+    if (-not $branch) {
+        throw (New-ToolException -Message 'Cannot push from a detached HEAD.' -Hint 'Check out a branch first (br <name> or ck <branch>), then run push again.')
+    }
+    Invoke-BranchPush -Context $Context
+}
+
 function Invoke-QuickRevert {
     param([Parameter(Mandatory)]$Context)
     $stepName = 'Revert commit'

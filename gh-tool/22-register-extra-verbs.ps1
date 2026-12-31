@@ -9,6 +9,7 @@ Register-QuickAction -Name 'multi'  -Handler 'Invoke-QuickMultiRepository' -Scop
 Register-QuickAction -Name 'doctor' -Handler 'Invoke-QuickDoctor'         -Scope 'none' -Quiet $true
 Register-QuickAction -Name 'update' -Handler 'Invoke-QuickUpdate'         -Scope 'none'
 Register-QuickAction -Name 'skill'  -Handler 'Invoke-QuickSkill'          -Scope 'none'
+Register-QuickAction -Name 'push'   -Handler 'Invoke-QuickPush'           -Scope 'repo'
 
 Register-ShortcutEntry (New-ShortcutEntry 'oo' 'History' 'oo [list]' 'undo the last thing this tool did (commit, undo, delete, restore, rebase...); list shows the history' {
         param($Words)

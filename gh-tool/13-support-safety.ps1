@@ -87,6 +87,18 @@ function Get-RepositoryKey {
     return $null
 }
 
+function Find-AccountForRepositoryOwner {
+    param(
+        [AllowNull()]$Config,
+        [AllowNull()][AllowEmptyString()][string]$Owner
+    )
+    if ($null -eq $Config -or [string]::IsNullOrWhiteSpace($Owner)) { return $null }
+    $wanted = $Owner.ToLowerInvariant()
+    return (@($Config.Accounts | Where-Object {
+                ([string]$_.id).ToLowerInvariant() -eq $wanted -or ([string]$_.login).ToLowerInvariant() -eq $wanted
+            }) | Select-Object -First 1)
+}
+
 function Resolve-RequestedAccountId {
     param(
         [Parameter(Mandatory)]$Options,
@@ -95,18 +107,38 @@ function Resolve-RequestedAccountId {
     if ($Options.Account) { return [string]$Options.Account }
 
     $key = Get-RepositoryKey -Repository $Repository
-    if (-not $key) { return $null }
-    $state = Read-ToolState
-    if (-not $state.pins.ContainsKey($key)) { return $null }
-
-    $pinned = [string]$state.pins[$key]
-    $config = Get-AccountsConfig
-    if (-not $config -or @($config.Accounts | Where-Object { $_.id -eq $pinned }).Count -eq 0) {
-        Write-LogWarning "This repository is pinned to account '$pinned', which no longer exists. Unpin with: ap none"
-        return $null
+    $state = if ($key) { Read-ToolState } else { $null }
+    if ($key -and $state.pins.ContainsKey($key)) {
+        $pinned = [string]$state.pins[$key]
+        $config = Get-AccountsConfig
+        if (-not $config -or @($config.Accounts | Where-Object { $_.id -eq $pinned }).Count -eq 0) {
+            Write-LogWarning "This repository is pinned to account '$pinned', which no longer exists. Unpin with: ap none"
+            return $null
+        }
+        Write-LogDebug "Using the account '$pinned' pinned to $key"
+        return $pinned
     }
-    Write-LogDebug "Using the account '$pinned' pinned to $key"
-    return $pinned
+
+    $config = Get-AccountsConfig
+    $ownerAccount = Find-AccountForRepositoryOwner -Config $config -Owner ([string]$Repository.Owner)
+    if ($ownerAccount) {
+        $defaultId = if ($config) { [string]$config.Default } else { '' }
+        if (-not $defaultId -or $defaultId -ne [string]$ownerAccount.id) {
+            Write-LogInfo "Using account '$($ownerAccount.id)' because it matches repository owner '$($Repository.Owner)'."
+        }
+        return [string]$ownerAccount.id
+    }
+    if ($config -and $config.Default -and $Repository.Owner) {
+        $defaultAccount = @($config.Accounts | Where-Object { $_.id -eq $config.Default }) | Select-Object -First 1
+        if ($defaultAccount) {
+            $owner = ([string]$Repository.Owner).ToLowerInvariant()
+            $identities = @(([string]$defaultAccount.id).ToLowerInvariant(), ([string]$defaultAccount.login).ToLowerInvariant())
+            if ($identities -notcontains $owner) {
+                Write-LogWarning "Repository owner '$($Repository.Owner)' does not match active account '$($defaultAccount.id)'; pass -Account <id> or pin with 'ap <id>' if this repo needs another account."
+            }
+        }
+    }
+    return $null
 }
 
 # --- token encryption (Windows DPAPI: only the same Windows user on the same machine can decrypt) ---

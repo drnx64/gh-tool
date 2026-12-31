@@ -2,6 +2,20 @@
 
 ---
 
+## [ v0.2.5c ]
+
+**⬩ whats new**
+
+- standalone push verb with force lease support
+- owner matched account selection and mismatch warnings
+- versioned commit point explanation and recalculation
+
+**⬩ test**
+
+- cover push account selection explain recalc
+
+---
+
 ## [ v0.2.4d ]
 
 **⬩ bug fixes**

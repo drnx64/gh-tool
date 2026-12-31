@@ -310,6 +310,24 @@ function Get-VersionedChangelogEntries {
     return $entries.ToArray()
 }
 
+function Get-VersionedEntryItemScores {
+    param([Parameter(Mandatory)]$Sections)
+    $items = [System.Collections.Generic.List[object]]::new()
+    foreach ($name in $VERSIONED_SECTION_ORDER) {
+        if (-not $VERSIONED_POINT_RANGES.Contains($name)) { continue }
+        foreach ($item in $Sections[$name]) {
+            $words = @($item -split '\s+' | Where-Object { $_ }).Count
+            $items.Add([pscustomobject]@{
+                    Section = $name
+                    Item    = [string]$item
+                    Words   = $words
+                    Points  = (Get-VersionedItemPoints -Section $name -Item $item)
+                })
+        }
+    }
+    return $items.ToArray()
+}
+
 function Get-VersionedAccumulatedPoints {
     param(
         [Parameter(Mandatory)][string]$Root,
@@ -358,6 +376,63 @@ function Get-VersionedAccumulatedPoints {
         $previous = $parsed
     }
     return [math]::Round($accumulated, 2)
+}
+
+function Get-VersionedPointTimeline {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowNull()]$Latest
+    )
+    $result = [pscustomobject]@{ Available = $false; Accumulated = 0.0; Entries = @() }
+    if ($null -eq $Latest) { return $result }
+    $entries = @(Get-VersionedChangelogEntries -Root $Root)
+    if ($entries.Count -eq 0) { return $result }
+    $hasLatest = $false
+    foreach ($entry in $entries) {
+        if ([string]$entry.Version -eq [string]$Latest.Full) { $hasLatest = $true; break }
+    }
+    if (-not $hasLatest) { return $result }
+    $result.Available = $true
+    $timeline = [System.Collections.Generic.List[object]]::new()
+    $accumulated = 0.0
+    $previous = $null
+    for ($i = $entries.Count - 1; $i -ge 0; $i--) {
+        $entry = $entries[$i]
+        $parsed = $null
+        if ($entry.Version -match '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)(?<letter>[a-z]?)$') {
+            $parsed = New-SemanticVersionObject -Major ([int]$Matches['major']) -Minor ([int]$Matches['minor']) -Patch ([int]$Matches['patch']) -Letter ([string]$Matches['letter'])
+        }
+        $scores = Get-VersionedSectionsPoints -Sections $entry.Sections
+        $points = [double]$scores.Total
+        $reset = ''
+        if ($entry.Sections['breaking'].Count -gt 0) {
+            $accumulated = 0.0
+            $reset = 'breaking section'
+            $previous = $parsed
+            $timeline.Add([pscustomobject]@{ Version = [string]$entry.Version; Points = $points; Reset = $reset; Accumulated = 0.0; Items = @(Get-VersionedEntryItemScores -Sections $entry.Sections) })
+            continue
+        }
+        if ($null -ne $previous -and $null -ne $parsed) {
+            if ($parsed.Major -ne $previous.Major) { $reset = 'out-of-band major version' }
+            elseif ($parsed.Minor -ne $previous.Minor) {
+                $sequentialMinor = ($parsed.Minor -eq ($previous.Minor + 1)) -and ($parsed.Patch -eq 0)
+                if (-not ($sequentialMinor -and (($accumulated + $points) -ge $VERSIONED_MINOR_THRESHOLD))) { $reset = 'out-of-band minor version' }
+            }
+            elseif ($parsed.Patch -lt $previous.Patch -or $parsed.Patch -gt ($previous.Patch + 1)) { $reset = 'out-of-band patch version' }
+        }
+        if ($reset) { $accumulated = 0.0 }
+        if ($points -gt 0) {
+            $accumulated = [math]::Round(($accumulated + $points) % $VERSIONED_MINOR_THRESHOLD, 2)
+        }
+        $timeline.Add([pscustomobject]@{
+                Version = [string]$entry.Version; Points = $points; Reset = $reset
+                Accumulated = $accumulated; Items = @(Get-VersionedEntryItemScores -Sections $entry.Sections)
+            })
+        $previous = $parsed
+    }
+    $result.Entries = $timeline.ToArray()
+    $result.Accumulated = [math]::Round($accumulated, 2)
+    return $result
 }
 
 function Add-VersionedAutoSections {
@@ -598,6 +673,39 @@ function Update-VersionedChangelogFile {
     [System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))
 }
 
+function Show-VersionedPointsExplanation {
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [Parameter(Mandatory)]$Options
+    )
+    $latest = Get-LatestVersionNumber -Root $Root
+    $timeline = Get-VersionedPointTimeline -Root $Root -Latest $latest
+    $latestLabel = if ($latest) { "v$($latest.Full)" } else { 'none' }
+    Write-Host ''
+    Write-Host "  Commit points derived from $CHANGELOG_FILE_NAME (latest $latestLabel)" -ForegroundColor Cyan
+    if (-not $timeline.Available) {
+        Write-Host '    No changelog entry matches the latest version; accumulated points start at 0.00.' -ForegroundColor DarkGray
+    }
+    foreach ($entry in $timeline.Entries) {
+        $resetText = if ($entry.Reset) { "  reset: $($entry.Reset)" } else { '' }
+        Write-Host ("    v{0,-12} {1,6:0.00} points  accumulated {2,6:0.00}{3}" -f $entry.Version, [double]$entry.Points, [double]$entry.Accumulated, $resetText)
+        foreach ($item in $entry.Items) {
+            Write-Host ("      {0,-10} {1,6:0.00}  ({2} words) {3}" -f $item.Section, [double]$item.Points, $item.Words, $item.Item) -ForegroundColor DarkGray
+        }
+        if ($entry.Reset) {
+            Write-Host ("      {0,-10} {1,6:0.00}  ({2} words) {3}" -f 'breaking', [double]$entry.Points, '-', 'triggered major reset') -ForegroundColor DarkGray
+        }
+    }
+    $thresholdText = ([double]$VERSIONED_MINOR_THRESHOLD).ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+    $accumulatedText = ([double]$timeline.Accumulated).ToString('0.00', [System.Globalization.CultureInfo]::InvariantCulture)
+    Write-Host ''
+    Write-Host "    Accumulated: $accumulatedText/$thresholdText toward next minor" -ForegroundColor Green
+    $entryCount = $timeline.Entries.Count
+    if ($Options.Recalc) {
+        Write-Host ("    Recalculated from {0} changelog release entr{1}; no state file is needed." -f $entryCount, $(if ($entryCount -eq 1) { 'y' } else { 'ies' })) -ForegroundColor Green
+    }
+}
+
 function Show-VersionedMessageBlock {
     param(
         [Parameter(Mandatory)][string]$Title,
@@ -632,6 +740,13 @@ function Invoke-QuickVersionedCommit {
     $options = $Context.Options
     $root = $Context.Repository.Root
     Enter-Step -Report $Context.Report -Name $stepName
+
+    if ($options.Explain -or $options.Recalc) {
+        Show-VersionedPointsExplanation -Root $root -Options $options
+        $detail = if ($options.Recalc) { 'recalculated points from changelog (no commit)' } else { 'explained points from changelog (no commit)' }
+        Complete-Step -Context $Context -Name $stepName -Detail $detail
+        return
+    }
 
     $status = Invoke-GitCommand -Arguments @('status', '--porcelain=v1') -WorkingDirectory $root
     $entries = @(ConvertFrom-PorcelainEntries -Lines @($status.Output))

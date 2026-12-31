@@ -307,6 +307,20 @@ try {
         Assert-True ($r.Text -match '4\.00/100\.00 toward next minor') 'legacy state file should be ignored; points should derive from changelog'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $workRepository '.gh-tool-version.json'))) 'legacy state file should be removed'
     }
+    Test-Case 'vc explains and recalculates points without committing' {
+        $beforeHead = (Invoke-Git @('rev-parse', 'HEAD')) -join ''
+        $explain = Invoke-Tool @('vc', '--explain')
+        Assert-Succeeds $explain
+        Assert-True ($explain.Text -match 'Commit points derived from CHANGELOG\.md') 'explain header missing'
+        Assert-True ($explain.Text -match 'Accumulated: \d+\.\d\d/100\.00 toward next minor') 'explain accumulated line missing'
+        Assert-True ($explain.Text -match 'legacy feature|add search box') 'explain did not list changelog items'
+        Assert-True ($explain.Text -match 'no state file is needed' -eq $false) 'explain should not claim recalculation'
+        $recalc = Invoke-Tool @('vc', '--explain-points', '--recalc')
+        Assert-Succeeds $recalc
+        Assert-True ($recalc.Text -match 'Recalculated from \d+ changelog release entr') 'recalc summary missing'
+        $afterHead = (Invoke-Git @('rev-parse', 'HEAD')) -join ''
+        Assert-True ($beforeHead -eq $afterHead) 'explain/recalc created a commit'
+    }
     Test-Case 'vc adds letter suffixes for hotfixes and parses them back' {
         Invoke-Git @('commit', '-q', '--allow-empty', '-m', 'v2.2.10 - hotseed') | Out-Null
         Set-Content -LiteralPath (Join-Path $workRepository 'hot1.txt') -Value '1'
@@ -554,6 +568,47 @@ try {
         $removed = Invoke-ToolAt -ScriptPath $ToolPath -Arguments @('gw', 'remove', 'feature-wt') -Environment $envMap
         Assert-Succeeds $removed
         Assert-True (-not (Test-Path -LiteralPath $worktreePath)) 'worktree folder was not removed'
+    }
+    Test-Case 'push pushes the current branch without committing' {
+        $beforeHead = (Invoke-Git @('rev-parse', 'HEAD')) -join ''
+        $dry = Invoke-Tool @('push', '--dry-run')
+        Assert-Succeeds $dry
+        $pushed = Invoke-Tool @('ps')
+        Assert-Succeeds $pushed
+        $remoteHead = (& git -C $bareRepository rev-parse main) -join ''
+        Assert-True ($beforeHead -eq $remoteHead) 'remote main does not match local HEAD after push'
+        $afterHead = (Invoke-Git @('rev-parse', 'HEAD')) -join ''
+        Assert-True ($beforeHead -eq $afterHead) 'push created a commit'
+    }
+    Test-Case 'account selection matches repository owner and warns on mismatch' {
+        $accountToolDir = Join-Path $workspace 'account-tool'
+        New-Item -ItemType Directory -Path $accountToolDir | Out-Null
+        Copy-Item -LiteralPath $ToolPath -Destination $accountToolDir
+        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $ToolPath) 'gh-tool') -Destination $accountToolDir -Recurse
+        $accountToolScript = Join-Path $accountToolDir 'gh-tool.ps1'
+        $accountsPath = Join-Path $accountToolDir 'gh-accounts.json'
+        $fixture = [ordered]@{
+            default  = 'a1'
+            accounts = @(
+                [ordered]@{ id = 'a1'; login = 'other'; token = 'fixture-token-a1'; gitName = 'A'; gitEmail = 'a@example.com' },
+                [ordered]@{ id = 'test'; login = 'test'; token = 'fixture-token-test'; gitName = 'T'; gitEmail = 't@example.com' }
+            )
+        }
+        Set-Content -LiteralPath $accountsPath -Value ($fixture | ConvertTo-Json -Depth 5) -Encoding UTF8
+        $envMap = @{ GH_TOOL_NO_LAUNCHER_PROMPT = '1' }
+        $matched = Invoke-ToolAt -ScriptPath $accountToolScript -Arguments @('vc', '--explain') -Environment $envMap
+        Assert-Succeeds $matched
+        Assert-True ($matched.Text -match "Using account 'test' because it matches repository owner 'test'") 'owner-matched account was not selected'
+        Assert-True ($matched.Text -match "as account 'test'") 'owner-matched account token was not used'
+
+        $mismatchFixture = [ordered]@{
+            default  = 'a1'
+            accounts = @([ordered]@{ id = 'a1'; login = 'other'; token = 'fixture-token-a1'; gitName = 'A'; gitEmail = 'a@example.com' })
+        }
+        Set-Content -LiteralPath $accountsPath -Value ($mismatchFixture | ConvertTo-Json -Depth 5) -Encoding UTF8
+        $mismatch = Invoke-ToolAt -ScriptPath $accountToolScript -Arguments @('vc', '--explain') -Environment $envMap
+        Assert-Succeeds $mismatch
+        Assert-True ($mismatch.Text -match "does not match active account 'a1'") 'account mismatch warning missing'
     }
     Test-Case 'multi-repo runs a read-only verb' {
         Push-Location $workspace

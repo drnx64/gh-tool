@@ -27,7 +27,7 @@ Installers:
     NestedInstallerFiles:
       - RelativeFilePath: gh-tool-3.0.0\gh-tool.ps1
         PortableCommandAlias: gh-tool
-    InstallerUrl: https://github.com/drnx64/gh-tool/archive/refs/tags/v3.0.0.zip
+    InstallerUrl: https://github.com/drnx64/gh-tool/releases/download/v3.0.0/gh-tool-3.0.0.zip
     InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
 ManifestType: singleton
 ManifestVersion: 1.7.0

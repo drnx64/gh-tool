@@ -37,11 +37,12 @@ Global flags after any verb: `--dry-run`, `--yes`, `--json`, `--compact`, `--cac
 | `sh [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push, open a PR, arm auto-merge. Branches off main for you. |
 | `c [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit, push the current branch. |
 | `cm [subject] [section: item; ...]` | Stage all, run the mandatory versioned `vc` commit locally. No push. |
+| `push [--force]` / `ps` | Push the current branch without committing or opening a pull request. Sets the upstream when missing; `--force` uses force-with-lease. |
 | `am [message]` | Fold all changes into the last commit and force-push safely (with lease). Any body must obey the vc template. |
 | `pr [title]` | Push the current branch and open a pull request. |
 | `tg <tag>` | Create and push an annotated tag. |
 | `rel <tag>` | Tag, push, and publish a GitHub release with generated notes. |
-| `vc <subject> [section: item; ...]` | Versioned single commit: short, plain title from the subject; details in body sections; point-based auto `vX.Y.Z[letter]` (minor at 100 accumulated points; whole points bump numeric Z; fractional part 0.01-0.99 maps to letters `a`-`g`: `a` .01-.14, `b` .15-.28, `c` .29-.42, `d` .43-.56, `e` .57-.70, `f` .71-.85, `g` .86-.99, so `.50 -> d`, `.63 -> e`, `6.38 -> Z bump + c`), lowercase body (`vX.Y.Z[letter]` + populated sections), matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**⬩ section**` blocks with the same sections, no hash, `---` separators) in the same commit; accumulated points are derived from the changelog entries (no state file), then push. Changelog updates add no points. `--no-push` keeps the commit local. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
+| `vc <subject> [section: item; ...]` | Versioned single commit: short, plain title from the subject; details in body sections; point-based auto `vX.Y.Z[letter]` (minor at 100 accumulated points; whole points bump numeric Z; fractional part 0.01-0.99 maps to letters `a`-`g`: `a` .01-.14, `b` .15-.28, `c` .29-.42, `d` .43-.56, `e` .57-.70, `f` .71-.85, `g` .86-.99, so `.50 -> d`, `.63 -> e`, `6.38 -> Z bump + c`), lowercase body (`vX.Y.Z[letter]` + populated sections), matching `CHANGELOG.md` entry (`## [ vX.Y.Z[letter] ]` + `**⬩ section**` blocks with the same sections, no hash, `---` separators) in the same commit; accumulated points are derived from the changelog entries (no state file), then push. Changelog updates add no points. `--no-push` keeps the commit local. `vc --explain` shows the per-entry/per-item point breakdown from `CHANGELOG.md`; `vc --recalc` (or `vc --explain-points`) recalculates and prints it without committing. Trigger a hotfix letter with `hotfix: ...` or a `hotfix:` section. |
 
 **Mandatory versioned commit template:** `c`, `cm`, and `sh` all run the versioned `vc` workflow, and every commit body must obey the `vc` template (conventional title, `vX.Y.Z[letter]` line, optional lowercase sections). The tool rejects plain commit bodies that omit the template. The commit type (feat, fix, docs...) is guessed from your words and the changed files: `sh fix login bug` becomes `fix: login bug` plus a `vX.Y.Z[letter]` body and matching changelog entry in the same commit.
 
@@ -142,7 +143,7 @@ Global flags after any verb: `--dry-run`, `--yes`, `--json`, `--compact`, `--cac
 | `ae` | Encrypt stored tokens with Windows DPAPI. |
 | `ab [backup\|restore] [path]` | Create or restore a password-encrypted backup of all accounts (default `gh-accounts.backup.json`). |
 
-Which account is used, in order: `--account` for this run, the account pinned to the repo (`ap`), the active account (`au`), then a `GITHUB_TOKEN` from `.env` or the environment.
+Which account is used, in order: `--account` for this run, the account pinned to the repo (`ap`), the account whose `id` or `login` matches the remote repository owner, then the active account (`au`), then a `GITHUB_TOKEN` from `.env` or the environment. If the owner matches no account, gh-tool keeps the active account and warns how to pass `--account` or pin with `ap`.
 
 ## Tool
 

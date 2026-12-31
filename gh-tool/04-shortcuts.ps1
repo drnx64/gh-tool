@@ -84,6 +84,14 @@ $script:SHORTCUTS = @(
         if ($text) { $parameters.Message = $text }
         return $parameters
     }
+    New-ShortcutEntry 'push' 'Ship and commit' 'push [--force]' 'push the current branch without committing or opening a pull request' {
+        param($Words)
+        return (New-ActionParameters 'push' $Words)
+    }
+    New-ShortcutEntry 'ps' 'Ship and commit' 'ps [--force]' 'alias for push' {
+        param($Words)
+        return (New-ActionParameters 'push' $Words)
+    }
     New-ShortcutEntry 'pr' 'Ship and commit' 'pr [title]' 'push the current branch and open a pull request' {
         param($Words)
         $text = Join-ShortcutWords $Words
