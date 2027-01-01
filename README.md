@@ -1,5 +1,9 @@
 # gh-tool
 
+<p align="center">
+  <img src="./docs/banner.png" alt="gh-tool: short Git commands with safety checks" width="1280">
+</p>
+
 A small PowerShell helper that makes Git and GitHub easier for humans **and AI coding agents**.
 
 Instead of remembering long `git` and `gh` commands, you type short words like `st`, `c`, `cm`, `pr`, `oo`, or `vc`. The tool handles the rest, checks for mistakes (like accidentally committing a secret), and keeps your GitHub accounts separate from your project files.
